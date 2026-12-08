@@ -10,6 +10,7 @@ modules. No pipeline logic lives here.
     misinfo run --config FILE         start a new run
     misinfo resume RUN_ID             continue a stopped or failed run
     misinfo stats RUN_ID              print run statistics
+    misinfo show RUN_ID               print the posts a run found and collected
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from misinfo import db
 from misinfo.config import PROJECT_ROOT, ConfigError, RunConfig
 from misinfo.pipeline import resume_run, start_run
 from misinfo.references import load_references
+from misinfo.show import show_run
 from misinfo.stats import print_run_stats
 
 DEMO_CONFIG = PROJECT_ROOT / "configs" / "demo.json"
@@ -46,6 +48,10 @@ def main(argv: list[str] | None = None) -> None:
 
     stats = commands.add_parser("stats", help="print run statistics")
     stats.add_argument("run_id", type=int)
+
+    show = commands.add_parser("show", help="print the posts a run found and collected")
+    show.add_argument("run_id", type=int)
+    show.add_argument("--account", help="only this collected account (username, no @)")
 
     args = parser.parse_args(argv)
 
@@ -74,6 +80,8 @@ def main(argv: list[str] | None = None) -> None:
                 print_run_stats(conn, args.run_id)
             elif args.command == "stats":
                 print_run_stats(conn, args.run_id)
+            elif args.command == "show":
+                show_run(conn, args.run_id, args.account.lstrip("@") if args.account else None)
     except ConfigError as error:
         sys.exit(f"Configuration error: {error}")
 

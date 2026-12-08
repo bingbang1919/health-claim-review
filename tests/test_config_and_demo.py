@@ -33,11 +33,19 @@ def test_demo_config_loads():
     ({"search_terms": ["#a", "#A"]}, "duplicates"),
     ({"budget_cap_usd": 500}, "hard limit"),
     ({"platform": "x"}, "demo mode"),
+    ({"min_followers": -1}, "min_followers"),
+    ({"min_followers": "1000"}, "min_followers"),
 ])
 def test_bad_configs_are_rejected(change, message):
     data = demo_config_dict() | change
     with pytest.raises(ConfigError, match=message):
         RunConfig.from_dict(data)
+
+
+def test_min_followers_is_optional_for_older_configs():
+    data = demo_config_dict()
+    data.pop("min_followers", None)
+    assert RunConfig.from_dict(data).min_followers == 0
 
 
 def test_missing_setting_is_reported():

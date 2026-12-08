@@ -195,30 +195,57 @@ def searched_terms(conn, run_id: int) -> set[str]:
 # Account selection and collection
 # ---------------------------------------------------------------------
 
-def rank_discovered_accounts(conn, run_id: int, limit: int) -> list[dict]:
+def rank_discovered_accounts(conn, run_id: int, limit: int,
+                             min_followers: int = 0) -> list[dict]:
     """Pick which discovered accounts to collect from.
 
-    Accounts found through MORE search terms rank first, then accounts
-    with more discovered posts. The final tie-breaker (the platform ID)
-    makes the order fully deterministic: the same data always gives the
-    same selection.
+    Only accounts with at least `min_followers` are eligible. When a
+    minimum is set, accounts whose follower count is unknown (NULL) are
+    excluded too: we can't show they meet it. (In SQL, NULL >= 1000 is
+    not true, so the WHERE clause drops them without extra code.)
+
+    Eligible accounts found through MORE search terms rank first, then
+    those with more discovered posts, then more followers. The final
+    tie-breaker (the platform ID) makes the order fully deterministic:
+    the same data always gives the same selection.
     """
     return conn.execute(
         """
         SELECT a.id AS account_id,
                a.username,
+               a.follower_count,
                COUNT(DISTINCT d.search_term) AS term_count,
                COUNT(DISTINCT d.post_id)     AS post_count
         FROM discoveries d
         JOIN posts p    ON p.id = d.post_id
         JOIN accounts a ON a.id = p.account_id
-        WHERE d.run_id = %s
-        GROUP BY a.id, a.username, a.platform_account_id
-        ORDER BY term_count DESC, post_count DESC, a.platform_account_id
-        LIMIT %s
+        WHERE d.run_id = %(run_id)s
+          AND (%(min_followers)s = 0 OR a.follower_count >= %(min_followers)s)
+        GROUP BY a.id, a.username, a.follower_count, a.platform_account_id
+        ORDER BY term_count DESC, post_count DESC,
+                 a.follower_count DESC NULLS LAST, a.platform_account_id
+        LIMIT %(limit)s
         """,
-        (run_id, limit),
+        {"run_id": run_id, "min_followers": min_followers, "limit": limit},
     ).fetchall()
+
+
+def count_below_min_followers(conn, run_id: int, min_followers: int) -> int:
+    """Discovered accounts in a run that fall below (or lack) a follower minimum."""
+    if min_followers == 0:
+        return 0
+    row = conn.execute(
+        """
+        SELECT COUNT(DISTINCT a.id) AS n
+        FROM discoveries d
+        JOIN posts p    ON p.id = d.post_id
+        JOIN accounts a ON a.id = p.account_id
+        WHERE d.run_id = %s
+          AND (a.follower_count IS NULL OR a.follower_count < %s)
+        """,
+        (run_id, min_followers),
+    ).fetchone()
+    return row["n"]
 
 
 def has_selection(conn, run_id: int) -> bool:

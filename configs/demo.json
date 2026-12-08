@@ -1,11 +1,16 @@
 {
   "mode": "demo",
   "platform": "demo",
-  "search_terms": ["#vaccines", "#detox", "#naturalhealth"],
+  "search_terms": [
+    "#vaccines",
+    "#detox",
+    "#naturalhealth"
+  ],
   "start_date": "2026-10-01",
   "end_date": "2026-11-30",
   "max_discovery_posts_per_term": 3,
   "max_accounts": 4,
   "max_posts_per_account": 5,
-  "budget_cap_usd": 1.00
+  "min_followers": 1000,
+  "budget_cap_usd": 1.0
 }

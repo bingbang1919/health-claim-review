@@ -48,6 +48,7 @@ class RunConfig:
     max_posts_per_account: int
     budget_cap_usd: Decimal
     language: str | None = None     # e.g. 'en'; None = any language
+    min_followers: int = 0          # accounts below this are discovered but never selected
 
     def __post_init__(self) -> None:
         # Validate everything up front, so a bad config fails BEFORE any
@@ -84,6 +85,9 @@ class RunConfig:
         if self.language is not None and not self.language.replace("-", "").isalpha():
             raise ConfigError(f"language should be a code like 'en', got {self.language!r}")
 
+        if not isinstance(self.min_followers, int) or self.min_followers < 0:
+            raise ConfigError("min_followers must be a whole number, 0 or more")
+
     @classmethod
     def from_dict(cls, data: dict) -> RunConfig:
         try:
@@ -99,6 +103,9 @@ class RunConfig:
                 # str() first: Decimal(0.1) is inexact, Decimal("0.1") is exact.
                 budget_cap_usd=Decimal(str(data["budget_cap_usd"])),
                 language=data.get("language"),
+                # .get with a default: configs (and stored runs) from before
+                # this setting existed still load, meaning "no minimum".
+                min_followers=data.get("min_followers", 0),
             )
         except KeyError as missing:
             raise ConfigError(f"config is missing the setting {missing}") from None
@@ -121,6 +128,7 @@ class RunConfig:
             "max_posts_per_account": self.max_posts_per_account,
             "budget_cap_usd": str(self.budget_cap_usd),
             "language": self.language,
+            "min_followers": self.min_followers,
         }
 
 

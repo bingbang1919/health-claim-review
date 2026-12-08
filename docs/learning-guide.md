@@ -72,13 +72,14 @@ point and resume without duplicates or double charges.
 | `platforms/demo.py` | A fake platform that serves the fixtures with real platform behavior (limits, date filtering, newest first, failures). | Test the real pipeline with fake inputs, not a separate fake pipeline. |
 | `platforms/x.py` | The real X adapter: builds queries, picks recent vs. full-archive search, paginates, handles rate limits and errors, and translates X's JSON into the shared classes. | All X-specific knowledge lives in this one file. |
 | `platforms/__init__.py` | `get_platform("demo")` returns the right adapter. | One place to register platforms. |
-| `db.py` | **Every SQL statement in the project.** | Keeps data access reviewable in one place. |
+| `db.py` | **Every SQL statement the pipeline uses to read and write data.** | Keeps data access reviewable in one place. (The read-only reporting modules, `stats.py` and `show.py`, keep their queries next to the output they format.) |
 | `budget.py` | Checks worst-case cost before each paid call; logs actual cost after. | Spending is read from the database, so resumed runs count earlier spending. |
 | `discovery.py` | Searches each term, stores posts/accounts/discoveries, then ranks and selects accounts. | Deterministic selection: same data, same accounts. |
 | `collection.py` | Samples posts from each selected account; records failures per account. | One bad account doesn't stop the run. |
 | `pipeline.py` | Runs the steps in order and records the run's final status; handles resume. | Each step skips work that's already done. |
 | `references.py` | Loads the catalog and reference passages from JSON. | Keyed by slug, so reloading updates rather than duplicates. |
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
+| `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `cli.py` | Parses commands and calls the modules. No logic of its own. | Thin entry points are easy to replace (e.g. with Streamlit later). |
 
 ### Tests (`tests/`)
@@ -258,6 +259,31 @@ injection**.
 The token is read from `.env` (git-ignored), sent only in the request header, never
 printed, logged, or stored in the database. `__repr__` hides it even if the object
 shows up in an error message.
+
+### 3.23 NULL in comparisons, and why stored decisions don't change
+**Where:** `rank_discovered_accounts` in `db.py` (the `min_followers` filter).
+SQL uses **three-valued logic**: a comparison with NULL is neither true nor false but
+"unknown," and `WHERE` keeps only rows where the condition is *true*. So
+`follower_count >= 1000` silently drops accounts whose count is NULL. Here that is the
+behavior we want (we can't show an unknown account meets the minimum), but the comment
+says so explicitly, because the same rule causes many real bugs: `WHERE x <> 'a'` also
+drops every row where `x` is NULL.
+Ranking also uses `ORDER BY follower_count DESC NULLS LAST`, which states where unknowns
+go instead of relying on the database's default.
+
+A second idea: when the ranking rules changed, run 2's selection did *not*. Each run's
+selection is stored in `account_collections`, so results stay reproducible and past
+runs are never silently rewritten by new code. The run's `config` (now including
+`min_followers`) records which rules produced it.
+
+### 3.24 Collected text is untrusted input, even when you only print it
+**Where:** `clean_text` in `show.py`.
+Terminals interpret special "escape codes": invisible characters that change colors,
+move the cursor, or clear the screen. A post containing them could hide or rewrite
+what you see when you print it. `clean_text` removes every Unicode control character
+before printing. It's the same principle as parameterized SQL (3.10): data written by
+strangers is never allowed to act as instructions, whether to a database, a terminal,
+or (in milestone 4) a classifier.
 
 ---
 

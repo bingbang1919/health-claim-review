@@ -5,6 +5,8 @@ Later milestones add claim and report statistics here.
 """
 from __future__ import annotations
 
+from misinfo import db
+
 
 def ratio(part: int, whole: int) -> str:
     if whole == 0:
@@ -99,8 +101,17 @@ def print_run_stats(conn, run_id: int) -> None:
     collected = sum(r["collected"] for r in rows)
     missing = sum(r["missing_text"] for r in rows)
 
-    print(f"\nAccounts selected: {ratio(selected, totals['distinct_accounts'])} "
-          f"(max_accounts = {config['max_accounts']})")
+    min_followers = config.get("min_followers", 0)
+    if min_followers:
+        below = db.count_below_min_followers(conn, run_id, min_followers)
+        print(f"\nAccounts below {min_followers:,} followers (or unknown): "
+              f"{ratio(below, totals['distinct_accounts'])}")
+        print(f"Accounts selected: {ratio(selected, totals['distinct_accounts'])} "
+              f"(max_accounts = {config['max_accounts']}, "
+              f"eligible = {totals['distinct_accounts'] - below})")
+    else:
+        print(f"\nAccounts selected: {ratio(selected, totals['distinct_accounts'])} "
+              f"(max_accounts = {config['max_accounts']})")
     print(f"Collections completed: {ratio(completed, selected)}")
     print(f"Collections failed: {ratio(failed, selected)}")
     print("Posts collected per account:")

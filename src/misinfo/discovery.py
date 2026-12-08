@@ -45,11 +45,20 @@ def select_accounts(conn, run_id: int, config: RunConfig) -> None:
         print("  accounts already selected for this run")
         return
 
-    ranked = db.rank_discovered_accounts(conn, run_id, config.max_accounts)
+    ranked = db.rank_discovered_accounts(conn, run_id, config.max_accounts,
+                                         config.min_followers)
     with conn.transaction():
         for rank, row in enumerate(ranked, start=1):
             db.add_account_collection(conn, run_id, row["account_id"], rank,
                                       config.max_posts_per_account)
+
+    if config.min_followers:
+        below = db.count_below_min_followers(conn, run_id, config.min_followers)
+        print(f"  {below} discovered accounts skipped: fewer than "
+              f"{config.min_followers:,} followers (or count unknown)")
     for rank, row in enumerate(ranked, start=1):
-        print(f"  {rank}. @{row['username']} "
-              f"({row['term_count']} terms, {row['post_count']} discovered posts)")
+        followers = f"{row['follower_count']:,}" if row["follower_count"] is not None else "?"
+        print(f"  {rank}. @{row['username']} ({row['term_count']} terms, "
+              f"{row['post_count']} discovered posts, {followers} followers)")
+    if not ranked:
+        print("  no accounts met the selection rules; nothing to collect")

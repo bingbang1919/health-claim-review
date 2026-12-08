@@ -66,6 +66,11 @@ Live runs use the official X API with pay-per-use credits.
      full-archive search automatically.
    - `budget_cap_usd` is enforced before every request. A run that hits it stops
      cleanly and can be resumed with a higher cap.
+   - `min_followers` (optional, default 0) keeps small accounts out of collection.
+     They're still recorded as discovered and counted in statistics, just never
+     selected. Accounts with an unknown follower count are skipped when a minimum
+     is set. This focuses runs on public-facing accounts with real reach, rather
+     than private individuals who used a hashtag once.
 3. Run it: `misinfo run --config configs/x_small.json`
 
 Discovery searches exclude reposts (`-is:retweet`) so accounts are found by what
@@ -87,7 +92,19 @@ at most about $0.51.
 | `misinfo run --config FILE` | Start a new run from a config file |
 | `misinfo resume RUN_ID [--budget-cap N]` | Continue a stopped run or retry failed accounts |
 | `misinfo stats RUN_ID` | Print statistics for a run |
+| `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |
 | `pytest` | Run the tests (no database needed) |
+
+## Read what a run collected
+
+```bash
+misinfo show 1
+```
+
+This prints, for a run, the posts each search term found and every post collected
+from each selected account, with dates, post types, and links. Long output can be
+paged with `misinfo show 1 | less` (press `q` to quit), or narrowed to one account
+with `--account USERNAME`.
 
 ## Look at the data directly
 
