@@ -1,0 +1,260 @@
+# Learning Guide
+
+This guide explains what each file does, the database and engineering ideas behind
+it, and how to talk about them in a class presentation or job interview. It grows
+with each milestone.
+
+---
+
+## 1. How a run flows
+
+```
+configs/demo.json ──► RunConfig (validated)
+                            │
+                            ▼
+                     runs row created ──────────────────────────────┐
+                            │                                       │
+   for each search term:    ▼                                       │
+     budget check ──► platform.search_posts ──► usage_log row       │
+                            │                                       │
+                            ▼                                       │
+               accounts (upsert) ◄── posts (upsert) ──► discoveries │
+                            │                                       │
+                            ▼                                       │
+             rank accounts ──► account_collections rows             │
+                            │                                       │
+   for each selected account:                                       │
+     budget check ──► platform.fetch_account_posts ──► usage_log    │
+                            │                                       │
+                            ▼                                       │
+                 posts (upsert) ──► sampled_posts                   │
+                            │                                       │
+                            ▼                                       │
+                 run marked completed / stopped_budget / failed ◄───┘
+```
+
+Every arrow that writes data is safe to repeat. That is what lets a run stop at any
+point and resume without duplicates or double charges.
+
+---
+
+## 2. What each file does
+
+### Project files
+
+| File | Purpose |
+|---|---|
+| `pyproject.toml` | Declares the project, its dependencies (psycopg, python-dotenv), and the `misinfo` command. |
+| `docker-compose.yml` | Runs PostgreSQL 17 with pgvector in a container on port 5433. Data lives in a Docker volume, so it survives restarts. |
+| `.env.example` / `.env` | Settings and secrets. `.env` is git-ignored, so API keys never reach GitHub. |
+| `configs/demo.json` | The demo run's settings: search terms, date range, limits, budget cap. |
+
+### Database
+
+| File | Purpose |
+|---|---|
+| `db/schema.sql` | The whole data model: 16 tables and 1 view, with comments explaining each choice. Read it top to bottom once. |
+
+### Synthetic fixtures (`fixtures/`)
+
+| File | Purpose |
+|---|---|
+| `demo_posts.json` | 6 fake accounts and 17 fake posts, built to exercise every case: posts found by two hashtags, accounts found by multiple terms, an image-only post (no text), a repost, a quote, a reply, a post outside the date range, an account that fails, and accounts cut by the limits. |
+| `claim_catalog.json` | 5 starter claims for Jev to match against (milestone 4). |
+| `references.json` | Placeholder reference passages linked to catalog claims. Clearly marked synthetic; real, cited sources replace them in milestone 5. |
+
+### Python modules (`src/misinfo/`)
+
+| File | Purpose | Key idea |
+|---|---|---|
+| `config.py` | Loads and validates a run's settings; reads `DATABASE_URL` from `.env`. | Fail fast: a bad config is rejected before any API call or database write. |
+| `platforms/base.py` | The interface every platform must implement, plus the shared `PlatformAccount` and `PlatformPost` classes. | Adapter pattern: the pipeline never sees platform-specific formats. |
+| `platforms/demo.py` | A fake platform that serves the fixtures with real platform behavior (limits, date filtering, newest first, failures). | Test the real pipeline with fake inputs, not a separate fake pipeline. |
+| `platforms/__init__.py` | `get_platform("demo")` returns the right adapter. | One place to register platforms. |
+| `db.py` | **Every SQL statement in the project.** | Keeps data access reviewable in one place. |
+| `budget.py` | Checks worst-case cost before each paid call; logs actual cost after. | Spending is read from the database, so resumed runs count earlier spending. |
+| `discovery.py` | Searches each term, stores posts/accounts/discoveries, then ranks and selects accounts. | Deterministic selection: same data, same accounts. |
+| `collection.py` | Samples posts from each selected account; records failures per account. | One bad account doesn't stop the run. |
+| `pipeline.py` | Runs the steps in order and records the run's final status; handles resume. | Each step skips work that's already done. |
+| `references.py` | Loads the catalog and reference passages from JSON. | Keyed by slug, so reloading updates rather than duplicates. |
+| `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
+| `cli.py` | Parses commands and calls the modules. No logic of its own. | Thin entry points are easy to replace (e.g. with Streamlit later). |
+
+### Tests (`tests/`)
+
+| File | Purpose |
+|---|---|
+| `test_config_and_demo.py` | Checks config validation and the demo platform's behavior. Runs in milliseconds with no database. |
+
+---
+
+## 3. Concepts to learn
+
+Each concept says where to see it in the code and why it matters beyond this class.
+
+### 3.1 Surrogate keys plus natural keys
+**Where:** `accounts`, `posts` in `schema.sql`.
+Each table has an auto-generated `id` (a **surrogate key**) used for joins, *and* a
+`UNIQUE (platform, platform_post_id)` constraint on the **natural key**, the ID that
+means something in the real world.
+**Why both:** platform IDs are long strings and differ by platform; integer IDs make
+joins simple and fast. The unique constraint still prevents duplicates.
+**Healthcare parallel:** hospitals use an internal patient key *and* a medical record
+number, and duplicate patient records are a real safety problem.
+
+### 3.2 Idempotency and upserts
+**Where:** `db.upsert_account`, `db.upsert_post`, every `ON CONFLICT` clause.
+An operation is **idempotent** when doing it twice has the same effect as doing it
+once. `INSERT ... ON CONFLICT ... DO UPDATE` ("upsert") inserts a new row or updates
+the existing one.
+**Gotcha worth remembering:** `ON CONFLICT DO NOTHING ... RETURNING id` returns
+*nothing* when the row already exists. That's why `upsert_post` uses
+`DO UPDATE SET last_seen_at = now()` even though we don't really need to update anything.
+
+### 3.3 Many-to-many relationships (junction tables)
+**Where:** `discoveries` (search terms ↔ posts), `sampled_posts` (runs ↔ posts),
+`claim_references` (catalog claims ↔ passages).
+One hashtag finds many posts, and one post can be found by many hashtags. A junction
+table stores each pairing as a row. Its unique key (or composite primary key) stops
+the same pairing from being stored twice.
+
+### 3.4 Normalization: store each fact once
+**Where:** look for what is *missing*:
+- `discoveries` has no `account_id`; the account is reached through `posts.account_id`.
+- `runs` has no `spent_usd`; the `run_spending` view sums `usage_log`.
+- `account_collections` has no `posts_collected`; it's counted from `sampled_posts`.
+
+If a fact is stored in two places, the two copies can eventually disagree.
+Computing it when needed means it is always right.
+**Deliberate exceptions:** `posts.platform` repeats the account's platform because the
+unique key needs it, and `segments.text` (milestone 4) repeats part of `posts.text`
+for convenience. Being able to name your exceptions and say why is what shows you
+understand normalization.
+
+### 3.5 Constraints enforce rules in the database itself
+**Where:** every `CHECK`, `NOT NULL`, `REFERENCES`, and `UNIQUE` in `schema.sql`.
+Python code has bugs; constraints catch them anyway. `post_type` can only be one of
+five values, money can't be negative, and an embedding must belong to exactly one owner.
+**Try it:** in `psql`, run `UPDATE posts SET post_type = 'banana' WHERE id = 1;` and
+read the error.
+
+### 3.6 NULL means "unknown," not "empty"
+**Where:** `posts.text` is nullable; the image-only fixture post has `text = NULL`.
+`NULL` records that the text *is not available*, which is different from a post whose
+text is the empty string. Statistics count these as "posts without text" so missing
+data is reported instead of silently skipped.
+
+### 3.7 Foreign keys versus plain references
+**Where:** `posts.account_id` is a foreign key; `posts.referenced_platform_post_id` is not.
+A foreign key requires the referenced row to exist. The post being quoted or reposted
+usually *hasn't* been collected, so that column stores the platform's ID as plain text.
+
+### 3.8 Avoiding "polymorphic" columns
+**Where:** the `embeddings` table.
+A common shortcut is `owner_type` + `owner_id` columns that point at different tables,
+but then the database can't enforce that `owner_id` exists. Instead there are two
+nullable foreign keys and `CHECK (num_nonnulls(segment_id, catalog_claim_id) = 1)`.
+
+### 3.9 Transactions
+**Where:** `with conn.transaction():` in `discovery.py`, `collection.py`, `references.py`.
+A transaction makes several statements succeed or fail as one unit. If storing a
+term's 3rd post fails, its first 2 are rolled back too, so there are no half-stored results.
+**The subtle part:** the usage log entry is written *before* and *outside* that
+transaction. The API charged us the moment it answered; that record must survive even
+if storing the results fails.
+
+### 3.10 Parameterized queries
+**Where:** every query in `db.py` uses `%s` placeholders.
+Values are sent separately from the SQL, so text like `'; DROP TABLE posts; --` in a
+post is stored as harmless text. Never build SQL with f-strings. This matters even more
+when your data is written by strangers on the internet.
+
+### 3.11 Relational + JSONB hybrid
+**Where:** the `raw` columns on `accounts` and `posts`.
+The important fields get proper typed columns. The full original API response is kept
+in `JSONB` for traceability and for fields we didn't anticipate. You can still query
+it: `SELECT raw->>'media_note' FROM posts WHERE text IS NULL;`
+
+### 3.12 Indexes
+**Where:** `posts_account_time_idx`, `discoveries_post_idx`, and every `UNIQUE`
+constraint (each one automatically creates an index).
+An index is a sorted lookup structure that speeds up reads but slows writes slightly.
+`posts (account_id, posted_at DESC)` matches the common question "this account's
+newest posts." At 3,000 rows you won't notice it; at 3 million you would.
+
+### 3.13 Money as exact decimals
+**Where:** `NUMERIC(10, 4)` columns; `Decimal` in Python.
+Floats can't represent 0.1 exactly, so tiny errors add up. Money always uses exact
+decimal types. Note `Decimal(str(x))` in `config.py`.
+
+### 3.14 Resumability and determinism
+**Where:** `pipeline.py`, `db.searched_terms`, `db.has_selection`, `db.unfinished_collections`.
+Each step checks the database for finished work before doing anything. Account ranking
+ends with a tie-breaker (`platform_account_id`), so the same data always selects the
+same accounts. Without it, ties could resolve differently each run, which makes results
+hard to reproduce.
+
+### 3.15 Adapter pattern
+**Where:** `platforms/base.py`.
+Discovery and collection depend on an *interface*, not on X. Adding a platform means
+writing one class. The demo platform is just another adapter, so the demo tests the
+real pipeline code.
+
+---
+
+## 4. Queries to try
+
+Open the database with `docker compose exec db psql -U misinfo -d misinfo`.
+
+```sql
+-- Why was each account found? (the "discovery story")
+SELECT a.username, d.search_term, p.platform_post_id, left(p.text, 50) AS text
+FROM discoveries d
+JOIN posts p    ON p.id = d.post_id
+JOIN accounts a ON a.id = p.account_id
+WHERE d.run_id = 1
+ORDER BY a.username, d.search_term;
+
+-- Posts found by more than one hashtag (stored once, discovered twice)
+SELECT p.platform_post_id, array_agg(d.search_term) AS terms
+FROM discoveries d JOIN posts p ON p.id = d.post_id
+WHERE d.run_id = 1
+GROUP BY p.platform_post_id
+HAVING COUNT(*) > 1;
+
+-- Each catalog claim with its evidence
+SELECT c.label, cr.relation, rd.title, left(rp.text, 60) AS passage
+FROM catalog_claims c
+JOIN claim_references cr  ON cr.catalog_claim_id = c.id
+JOIN reference_passages rp ON rp.id = cr.passage_id
+JOIN reference_documents rd ON rd.id = rp.document_id
+ORDER BY c.label;
+
+-- Spending per run (computed, never stored)
+SELECT * FROM run_spending;
+```
+
+**Exercises:**
+1. Write a query listing accounts that were discovered but *not* selected for collection. (Hint: `LEFT JOIN` / `NOT EXISTS`.)
+2. Find the post whose text is NULL and show its `raw` JSON.
+3. `posts.platform` could in theory disagree with its account's platform. Design a constraint that makes that impossible. (Hint: a composite foreign key on `(account_id, platform)` referencing a unique `(id, platform)` on `accounts`.)
+4. Run `misinfo demo` again, then check that `accounts` and `posts` row counts didn't change but `runs` and `discoveries` did. Explain why each behaves the way it does.
+
+---
+
+## 5. Talking about this project
+
+Ways to describe milestone 1 in an interview or presentation:
+
+- "I modeled the many-to-many relationship between search terms, posts, and accounts so every account carries a record of *why* it was found, without duplicating the account."
+- "Ingestion is idempotent: unique constraints on platform IDs plus upserts mean reruns never create duplicates. I verified it by running twice and comparing row counts."
+- "I avoided storing derived values. Spending and post counts are computed from source tables, so they can't drift."
+- "Costs are capped per run with a worst-case check before each API call, and a stopped run resumes without repeating paid calls."
+- "Missing data is recorded, not hidden: image-only posts have NULL text, failed accounts keep their error, and every percentage shows its denominator."
+
+---
+
+## 6. Coming next
+
+- **Milestone 2–3:** `platforms/x.py`, the real X adapter. New concepts: API authentication, pagination, rate limits, mapping an external schema onto yours.
+- **Milestone 4:** `segment.py` and `classify/`. New concepts: character offsets for traceable quotes, storing model outputs with their version and confidence.

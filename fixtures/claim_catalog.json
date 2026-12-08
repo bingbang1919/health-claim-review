@@ -1,0 +1,35 @@
+{
+  "_notice": "SYNTHETIC DEMO CATALOG. A small starter list for testing. Replace or extend it with claims you curate for real runs.",
+  "claims": [
+    {
+      "slug": "vaccines-cause-autism",
+      "label": "Vaccines cause autism",
+      "topic": "vaccines",
+      "description": "Claims that childhood vaccines, often the MMR vaccine, cause autism."
+    },
+    {
+      "slug": "detox-products-remove-toxins",
+      "label": "Detox teas or cleanses remove toxins from the body",
+      "topic": "nutrition",
+      "description": "Claims that commercial detox teas, juices, or cleanses remove toxins the body cannot clear on its own."
+    },
+    {
+      "slug": "vitamin-c-cures-colds",
+      "label": "High-dose vitamin C cures the common cold",
+      "topic": "supplements",
+      "description": "Claims that large doses of vitamin C cure or rapidly end a cold."
+    },
+    {
+      "slug": "raw-milk-safer-than-pasteurized",
+      "label": "Raw milk is safer or healthier than pasteurized milk",
+      "topic": "food safety",
+      "description": "Claims that unpasteurized milk is safer, healthier, or treats conditions such as allergies."
+    },
+    {
+      "slug": "sunscreen-causes-cancer",
+      "label": "Sunscreen causes cancer",
+      "topic": "dermatology",
+      "description": "Claims that sunscreen ingredients cause skin cancer or other cancers."
+    }
+  ]
+}

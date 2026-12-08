@@ -1,0 +1,79 @@
+{
+  "_notice": "SYNTHETIC DEMO REFERENCES. These passages are placeholders written for testing and are not quotations from any real organization. Replace them with real, cited sources before any real run.",
+  "documents": [
+    {
+      "slug": "demo-vaccine-safety-review",
+      "title": "Demo Review: Vaccines and Autism",
+      "publisher": "Synthetic Demo Source",
+      "url": "https://example.org/demo/vaccine-safety-review",
+      "published_date": "2024-03-01",
+      "accessed_date": "2026-12-01",
+      "passages": [
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] Large population studies following hundreds of thousands of children have not found a link between the MMR vaccine and autism.",
+          "claims": [{"claim": "vaccines-cause-autism", "relation": "contradicts"}]
+        },
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] Rising autism diagnoses over recent decades are largely attributed to broader diagnostic criteria and increased screening.",
+          "claims": [{"claim": "vaccines-cause-autism", "relation": "context"}]
+        }
+      ]
+    },
+    {
+      "slug": "demo-detox-fact-sheet",
+      "title": "Demo Fact Sheet: Detox Products",
+      "publisher": "Synthetic Demo Source",
+      "url": "https://example.org/demo/detox-fact-sheet",
+      "published_date": "2023-06-15",
+      "accessed_date": "2026-12-01",
+      "passages": [
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] The liver and kidneys continuously filter and remove waste products. There is little evidence that commercial detox products remove additional toxins.",
+          "claims": [{"claim": "detox-products-remove-toxins", "relation": "contradicts"}]
+        }
+      ]
+    },
+    {
+      "slug": "demo-vitamin-c-summary",
+      "title": "Demo Evidence Summary: Vitamin C and Colds",
+      "publisher": "Synthetic Demo Source",
+      "url": "https://example.org/demo/vitamin-c-summary",
+      "published_date": "2022-11-01",
+      "accessed_date": "2026-12-01",
+      "passages": [
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] Regular vitamin C supplementation may slightly shorten colds in some people, but taking it after symptoms begin has not been shown to cure a cold.",
+          "claims": [{"claim": "vitamin-c-cures-colds", "relation": "contradicts"}]
+        }
+      ]
+    },
+    {
+      "slug": "demo-raw-milk-guidance",
+      "title": "Demo Guidance: Raw Milk",
+      "publisher": "Synthetic Demo Source",
+      "url": "https://example.org/demo/raw-milk-guidance",
+      "published_date": "2025-01-20",
+      "accessed_date": "2026-12-01",
+      "passages": [
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] Raw milk can carry harmful bacteria such as Salmonella, E. coli, and Listeria. Pasteurization kills these bacteria without meaningfully reducing nutritional value.",
+          "claims": [{"claim": "raw-milk-safer-than-pasteurized", "relation": "contradicts"}]
+        }
+      ]
+    },
+    {
+      "slug": "demo-sunscreen-overview",
+      "title": "Demo Overview: Sunscreen Safety",
+      "publisher": "Synthetic Demo Source",
+      "url": "https://example.org/demo/sunscreen-overview",
+      "published_date": "2024-07-10",
+      "accessed_date": "2026-12-01",
+      "passages": [
+        {
+          "text": "[SYNTHETIC DEMO PASSAGE] Regular sunscreen use reduces the risk of some skin cancers. Some ingredients are under continued safety review, which is different from evidence that they cause cancer.",
+          "claims": [{"claim": "sunscreen-causes-cancer", "relation": "contradicts"}]
+        }
+      ]
+    }
+  ]
+}

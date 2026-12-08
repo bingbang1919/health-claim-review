@@ -1,0 +1,30 @@
+# Project metadata and dependencies.
+# Install for development with:  pip install -e ".[dev]"
+# The "-e" (editable) flag means code changes take effect without reinstalling.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "misinfo"
+version = "0.1.0"
+description = "Health-claim review pipeline for public social media accounts (CS 452 final project)"
+requires-python = ">=3.10"
+dependencies = [
+    "psycopg[binary]>=3.1",   # PostgreSQL driver (version 3 of psycopg)
+    "python-dotenv>=1.0",     # loads settings from the .env file
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+# Lets you type `misinfo ...` in the terminal instead of `python -m misinfo ...`
+misinfo = "misinfo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

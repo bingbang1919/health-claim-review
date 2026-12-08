@@ -1,0 +1,280 @@
+-- =====================================================================
+-- Schema for the health-claim review pipeline.
+--
+-- Every statement uses IF NOT EXISTS, so running this file again is
+-- harmless ("idempotent"). `misinfo init-db` runs it.
+--
+-- Reading guide: tables are grouped into
+--   1. Runs and spending         (what we did, and what it cost)
+--   2. Collected content         (accounts, posts, and how we found them)
+--   3. Reference material        (the curated claim catalog + sources)
+--   4. Analysis                  (sentences, Jev answers, claim mentions)
+--   5. Output                    (reports)
+--   6. Embeddings                (stretch goal; table exists, stays empty)
+-- =====================================================================
+
+-- pgvector adds the `vector` column type used in section 6.
+CREATE EXTENSION IF NOT EXISTS vector;
+
+
+-- =====================================================================
+-- 1. RUNS AND SPENDING
+-- =====================================================================
+
+-- One row per pipeline run. `config` stores the exact settings used,
+-- so any result can be traced back to how it was produced.
+CREATE TABLE IF NOT EXISTS runs (
+    id                       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mode                     TEXT NOT NULL CHECK (mode IN ('demo', 'live')),
+    platform                 TEXT NOT NULL,
+    config                   JSONB NOT NULL,
+    budget_cap_usd           NUMERIC(10, 4) NOT NULL CHECK (budget_cap_usd >= 0),
+    status                   TEXT NOT NULL DEFAULT 'running'
+                             CHECK (status IN ('running', 'completed', 'failed', 'stopped_budget')),
+    discovery_completed_at   TIMESTAMPTZ,      -- set once discovery finishes; lets a resumed run skip it
+    started_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at              TIMESTAMPTZ,
+    error                    TEXT
+);
+
+-- Every paid (or would-be-paid) API call is logged here.
+-- Note: runs has NO "spent_usd" column. Spending is computed from this
+-- table (see the run_spending view below) so the two can never disagree.
+CREATE TABLE IF NOT EXISTS usage_log (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id      BIGINT NOT NULL REFERENCES runs(id),
+    service     TEXT NOT NULL,                 -- e.g. 'x', 'jev', 'demo'
+    operation   TEXT NOT NULL,                 -- e.g. 'search_posts'
+    units       INTEGER NOT NULL CHECK (units >= 0),
+    cost_usd    NUMERIC(10, 4) NOT NULL DEFAULT 0 CHECK (cost_usd >= 0),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS usage_log_run_idx ON usage_log (run_id);
+
+CREATE OR REPLACE VIEW run_spending AS
+SELECT r.id AS run_id,
+       r.budget_cap_usd,
+       COALESCE(SUM(u.cost_usd), 0) AS spent_usd
+FROM runs r
+LEFT JOIN usage_log u ON u.run_id = r.id
+GROUP BY r.id, r.budget_cap_usd;
+
+
+-- =====================================================================
+-- 2. COLLECTED CONTENT
+-- =====================================================================
+
+-- A social media account. Stored ONCE no matter how many hashtags or
+-- runs find it, enforced by UNIQUE (platform, platform_account_id).
+-- platform_account_id is the platform's stable ID; if a platform has no
+-- stable ID, the adapter supplies the canonical profile URL instead.
+CREATE TABLE IF NOT EXISTS accounts (
+    id                    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    platform              TEXT NOT NULL,
+    platform_account_id   TEXT NOT NULL,
+    username              TEXT,
+    display_name          TEXT,
+    profile_url           TEXT NOT NULL,
+    follower_count        INTEGER,
+    raw                   JSONB,                -- untouched API data, for traceability
+    first_seen_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (platform, platform_account_id)
+);
+
+-- A post. Also stored once, by UNIQUE (platform, platform_post_id).
+-- `text` may be NULL (e.g. an image-only post): missing data is recorded,
+-- not hidden. referenced_platform_post_id points at the reposted/quoted
+-- post by its platform ID, NOT a foreign key, because we usually have
+-- not collected that other post.
+CREATE TABLE IF NOT EXISTS posts (
+    id                           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    platform                     TEXT NOT NULL,
+    platform_post_id             TEXT NOT NULL,
+    account_id                   BIGINT NOT NULL REFERENCES accounts(id),
+    text                         TEXT,
+    url                          TEXT NOT NULL,
+    posted_at                    TIMESTAMPTZ,
+    post_type                    TEXT NOT NULL
+                                 CHECK (post_type IN ('original', 'repost', 'quote', 'reply', 'unknown')),
+    referenced_platform_post_id  TEXT,
+    raw                          JSONB,
+    first_seen_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at                 TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (platform, platform_post_id)
+);
+CREATE INDEX IF NOT EXISTS posts_account_time_idx ON posts (account_id, posted_at DESC);
+
+-- WHY an account was found: (run, search term, post).
+-- This is the many-to-many link between search terms and posts.
+-- There is no account_id column: the account is reachable through
+-- posts.account_id, and storing it twice could let them disagree.
+CREATE TABLE IF NOT EXISTS discoveries (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id         BIGINT NOT NULL REFERENCES runs(id),
+    search_term    TEXT NOT NULL,
+    post_id        BIGINT NOT NULL REFERENCES posts(id),
+    discovered_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, search_term, post_id)
+);
+CREATE INDEX IF NOT EXISTS discoveries_post_idx ON discoveries (post_id);
+
+-- One row per account selected for collection in a run.
+-- Records success and failure, which is what makes resuming possible:
+-- a resumed run only retries rows that are not 'completed'.
+-- How many posts were collected is NOT stored here; it is counted from
+-- sampled_posts, for the same reason runs has no spent_usd column.
+CREATE TABLE IF NOT EXISTS account_collections (
+    id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id           BIGINT NOT NULL REFERENCES runs(id),
+    account_id       BIGINT NOT NULL REFERENCES accounts(id),
+    selection_rank   INTEGER NOT NULL,          -- 1 = highest priority account
+    status           TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'completed', 'failed')),
+    posts_requested  INTEGER NOT NULL CHECK (posts_requested > 0),
+    error            TEXT,
+    started_at       TIMESTAMPTZ,
+    finished_at      TIMESTAMPTZ,
+    UNIQUE (run_id, account_id)
+);
+
+-- WHICH posts were sampled for an account in a run. A post can be
+-- sampled in many runs, and a run samples many posts: many-to-many.
+CREATE TABLE IF NOT EXISTS sampled_posts (
+    account_collection_id  BIGINT NOT NULL REFERENCES account_collections(id),
+    post_id                BIGINT NOT NULL REFERENCES posts(id),
+    PRIMARY KEY (account_collection_id, post_id)
+);
+
+
+-- =====================================================================
+-- 3. REFERENCE MATERIAL
+-- =====================================================================
+
+-- The curated list of known health claims Jev matches sentences to.
+-- `slug` is a stable human-readable key (e.g. 'vaccines-cause-autism')
+-- so reloading the catalog updates rows instead of duplicating them.
+CREATE TABLE IF NOT EXISTS catalog_claims (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    slug         TEXT NOT NULL UNIQUE,
+    label        TEXT NOT NULL,
+    description  TEXT,
+    topic        TEXT NOT NULL,
+    is_synthetic BOOLEAN NOT NULL DEFAULT false
+);
+
+-- A source document (guideline, review, fact sheet).
+CREATE TABLE IF NOT EXISTS reference_documents (
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    slug            TEXT NOT NULL UNIQUE,
+    title           TEXT NOT NULL,
+    publisher       TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    published_date  DATE,
+    accessed_date   DATE,
+    is_synthetic    BOOLEAN NOT NULL DEFAULT false
+);
+
+-- A passage within a document: the unit a report cites.
+CREATE TABLE IF NOT EXISTS reference_passages (
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id     BIGINT NOT NULL REFERENCES reference_documents(id),
+    passage_number  INTEGER NOT NULL,
+    text            TEXT NOT NULL,
+    UNIQUE (document_id, passage_number)
+);
+
+-- Which passages are relevant to which catalog claims (many-to-many),
+-- and what the curator judged the passage to say about the claim.
+CREATE TABLE IF NOT EXISTS claim_references (
+    catalog_claim_id  BIGINT NOT NULL REFERENCES catalog_claims(id),
+    passage_id        BIGINT NOT NULL REFERENCES reference_passages(id),
+    relation          TEXT NOT NULL CHECK (relation IN ('supports', 'contradicts', 'context')),
+    PRIMARY KEY (catalog_claim_id, passage_id)
+);
+
+
+-- =====================================================================
+-- 4. ANALYSIS  (filled in milestone 4)
+-- =====================================================================
+
+-- A sentence of a post. start_char/end_char locate it exactly inside
+-- posts.text, which is what makes every quotation verifiable.
+CREATE TABLE IF NOT EXISTS segments (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id     BIGINT NOT NULL REFERENCES posts(id),
+    position    INTEGER NOT NULL CHECK (position >= 0),
+    start_char  INTEGER NOT NULL CHECK (start_char >= 0),
+    end_char    INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    CHECK (end_char > start_char),
+    UNIQUE (post_id, position)
+);
+
+-- Every answer Jev (or the demo classifier) gives, stored as-is.
+CREATE TABLE IF NOT EXISTS classifications (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id         BIGINT NOT NULL REFERENCES runs(id),
+    segment_id     BIGINT NOT NULL REFERENCES segments(id),
+    question       TEXT NOT NULL CHECK (question IN ('is_health_claim', 'which_claim', 'stance')),
+    answer         TEXT NOT NULL,
+    probability    REAL CHECK (probability BETWEEN 0 AND 1),
+    confidence     REAL CHECK (confidence BETWEEN 0 AND 1),
+    model          TEXT NOT NULL,
+    model_version  TEXT,
+    raw            JSONB,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, segment_id, question, model)
+);
+
+-- A sentence that contains a health claim. catalog_claim_id is NULL
+-- when Jev answered "none of these": the claim is real but not in the
+-- catalog, so it is flagged for professional review.
+CREATE TABLE IF NOT EXISTS claim_mentions (
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id            BIGINT NOT NULL REFERENCES runs(id),
+    segment_id        BIGINT NOT NULL REFERENCES segments(id),
+    catalog_claim_id  BIGINT REFERENCES catalog_claims(id),
+    stance            TEXT CHECK (stance IN ('endorses', 'questions', 'rebuts', 'reports', 'unclear')),
+    needs_review      BOOLEAN NOT NULL DEFAULT false,
+    review_reason     TEXT,
+    UNIQUE (run_id, segment_id)
+);
+CREATE INDEX IF NOT EXISTS claim_mentions_claim_idx ON claim_mentions (catalog_claim_id);
+
+
+-- =====================================================================
+-- 5. OUTPUT  (filled in milestone 6)
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS reports (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id        BIGINT NOT NULL REFERENCES runs(id),
+    account_id    BIGINT NOT NULL REFERENCES accounts(id),
+    findings      JSONB NOT NULL,
+    markdown      TEXT NOT NULL,
+    generated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, account_id)
+);
+
+
+-- =====================================================================
+-- 6. EMBEDDINGS  (stretch goal: exists now, stays empty until used)
+-- =====================================================================
+
+-- An embedding belongs to EITHER a segment OR a catalog claim.
+-- Two nullable foreign keys plus a CHECK that exactly one is set keeps
+-- real referential integrity (a single generic "owner_id" column could
+-- not have a foreign key).
+CREATE TABLE IF NOT EXISTS embeddings (
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    segment_id        BIGINT REFERENCES segments(id),
+    catalog_claim_id  BIGINT REFERENCES catalog_claims(id),
+    model_name        TEXT NOT NULL,
+    dimensions        INTEGER NOT NULL CHECK (dimensions > 0),
+    embedding         vector NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (num_nonnulls(segment_id, catalog_claim_id) = 1),
+    UNIQUE (segment_id, model_name),
+    UNIQUE (catalog_claim_id, model_name)
+);

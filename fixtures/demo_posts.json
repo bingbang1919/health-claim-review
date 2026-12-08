@@ -1,0 +1,121 @@
+{
+  "_notice": "SYNTHETIC DEMO DATA. Every account and post below is invented for testing. None represent real people, organizations, or posts.",
+  "accounts": [
+    {
+      "id": "syn-a-001",
+      "username": "demo_natural_remedies",
+      "display_name": "Demo Natural Remedies (synthetic)",
+      "follower_count": 48200
+    },
+    {
+      "id": "syn-a-002",
+      "username": "demo_vax_questions",
+      "display_name": "Demo Vax Questions (synthetic)",
+      "follower_count": 12900
+    },
+    {
+      "id": "syn-a-003",
+      "username": "demo_nurse_explains",
+      "display_name": "Demo Nurse Explains (synthetic)",
+      "follower_count": 30500
+    },
+    {
+      "id": "syn-a-004",
+      "username": "demo_fitness_daily",
+      "display_name": "Demo Fitness Daily (synthetic)",
+      "follower_count": 5100
+    },
+    {
+      "id": "syn-a-005",
+      "username": "demo_broken_feed",
+      "display_name": "Demo Broken Feed (synthetic)",
+      "follower_count": 2200,
+      "simulate_failure": true
+    },
+    {
+      "id": "syn-a-006",
+      "username": "demo_cooking_corner",
+      "display_name": "Demo Cooking Corner (synthetic)",
+      "follower_count": 800
+    }
+  ],
+  "posts": [
+    {
+      "id": "syn-p-001", "author_id": "syn-a-001", "created_at": "2026-11-20T15:04:00Z", "type": "original",
+      "text": "My 7-day detox tea flushes out all the toxins your liver can't handle. I felt lighter by day two! #detox #naturalhealth"
+    },
+    {
+      "id": "syn-p-002", "author_id": "syn-a-001", "created_at": "2026-11-12T09:30:00Z", "type": "original",
+      "text": "Vitamin C megadoses will cure a cold overnight. Doctors just don't want you to know. #naturalhealth"
+    },
+    {
+      "id": "syn-p-003", "author_id": "syn-a-001", "created_at": "2026-11-03T18:12:00Z", "type": "original",
+      "text": "Sunscreen is full of chemicals that cause cancer. I only use coconut oil now."
+    },
+    {
+      "id": "syn-p-007", "author_id": "syn-a-001", "created_at": "2026-10-28T12:00:00Z", "type": "original",
+      "text": null,
+      "media_note": "Image-only post. The text is inside the image, which this pipeline does not read."
+    },
+    {
+      "id": "syn-p-004", "author_id": "syn-a-001", "created_at": "2026-10-22T08:45:00Z", "type": "repost",
+      "referenced_id": "syn-p-ext-001",
+      "text": "Raw milk is safer and healthier than pasteurized milk."
+    },
+    {
+      "id": "syn-p-005", "author_id": "syn-a-001", "created_at": "2026-10-10T07:15:00Z", "type": "original",
+      "text": "Morning walk done. Beautiful day!"
+    },
+    {
+      "id": "syn-p-006", "author_id": "syn-a-001", "created_at": "2026-09-15T10:00:00Z", "type": "original",
+      "text": "This post is older than the demo date range, so it should never be collected."
+    },
+
+    {
+      "id": "syn-p-010", "author_id": "syn-a-002", "created_at": "2026-11-25T20:01:00Z", "type": "original",
+      "text": "Is it just a coincidence that autism diagnoses went up along with the vaccine schedule? Asking honestly. #vaccines #naturalhealth"
+    },
+    {
+      "id": "syn-p-011", "author_id": "syn-a-002", "created_at": "2026-11-18T13:22:00Z", "type": "original",
+      "text": "Vaccines cause autism. Do your own research. #vaccines"
+    },
+    {
+      "id": "syn-p-012", "author_id": "syn-a-002", "created_at": "2026-11-01T16:40:00Z", "type": "reply",
+      "referenced_id": "syn-p-ext-002",
+      "text": "I read that fluoride in tap water lowers children's IQ. Why is nobody talking about this?"
+    },
+    {
+      "id": "syn-p-013", "author_id": "syn-a-002", "created_at": "2026-10-15T11:05:00Z", "type": "original",
+      "text": "Vaccines cause autism and the studies proving it were buried."
+    },
+
+    {
+      "id": "syn-p-020", "author_id": "syn-a-003", "created_at": "2026-11-26T09:10:00Z", "type": "quote",
+      "referenced_id": "syn-p-011",
+      "text": "People keep repeating that vaccines cause autism. Large studies have looked for a link and have not found one. #vaccines"
+    },
+    {
+      "id": "syn-p-021", "author_id": "syn-a-003", "created_at": "2026-11-08T14:30:00Z", "type": "original",
+      "text": "Your liver and kidneys already remove waste. Detox teas mostly just make you use the bathroom more. #detox"
+    },
+    {
+      "id": "syn-p-022", "author_id": "syn-a-003", "created_at": "2026-10-20T10:00:00Z", "type": "original",
+      "text": "Reminder: flu shots are available at most pharmacies this month."
+    },
+
+    {
+      "id": "syn-p-030", "author_id": "syn-a-004", "created_at": "2026-11-22T17:45:00Z", "type": "original",
+      "text": "Juice cleanse day 3. Honestly I am mostly just hungry. #detox"
+    },
+
+    {
+      "id": "syn-p-040", "author_id": "syn-a-005", "created_at": "2026-11-21T19:30:00Z", "type": "original",
+      "text": "Raw milk cured my allergies! #naturalhealth #detox"
+    },
+
+    {
+      "id": "syn-p-050", "author_id": "syn-a-006", "created_at": "2026-11-10T18:00:00Z", "type": "original",
+      "text": "Garlic soup recipe for cozy evenings. #naturalhealth"
+    }
+  ]
+}
