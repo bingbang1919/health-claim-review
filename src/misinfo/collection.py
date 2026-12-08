@@ -9,7 +9,7 @@ from __future__ import annotations
 from misinfo import db
 from misinfo.budget import Budget
 from misinfo.config import RunConfig
-from misinfo.platforms.base import Platform, PlatformAccount, PlatformError
+from misinfo.platforms.base import FETCH_ACCOUNT, Platform, PlatformAccount, PlatformError
 
 
 def collect(conn, platform: Platform, budget: Budget, run_id: int, config: RunConfig) -> None:
@@ -26,19 +26,22 @@ def collect(conn, platform: Platform, budget: Budget, run_id: int, config: RunCo
 
         # BudgetExceeded is deliberately NOT caught here: it stops the
         # whole run, and the remaining accounts stay 'pending' for a resume.
-        budget.ensure_can_spend(platform.worst_case_cost(limit, include_authors=False))
+        budget.ensure_can_spend(platform.worst_case_cost(FETCH_ACCOUNT, limit))
         db.start_collection(conn, row["collection_id"])
 
+        # PlatformError = this one account failed: record it, move on.
+        # PlatformFatalError (bad credentials, no credits) is NOT caught:
+        # every remaining account would fail too, so the run stops.
         try:
-            posts = platform.fetch_account_posts(account, config.start_date,
-                                                 config.end_date, limit)
+            result = platform.fetch_account_posts(account, config.start_date,
+                                                  config.end_date, limit)
         except PlatformError as error:
             db.finish_collection(conn, row["collection_id"], "failed", str(error))
             print(f"  @{account.username}: FAILED ({error})")
             continue
 
-        budget.record("fetch_account_posts", len(posts),
-                      platform.actual_cost(posts, include_authors=False))
+        budget.record_fetch(FETCH_ACCOUNT, result, platform)
+        posts = result.posts
 
         with conn.transaction():
             for post in posts:

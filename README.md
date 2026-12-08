@@ -6,8 +6,8 @@ report per account for medical professionals to review. Reports point to the exa
 sentences and reference passages behind every observation; professionals make the
 final judgments.
 
-**Status:** Milestone 1 of 6: database, configuration, synthetic demo data, and
-demo discovery + collection.
+**Status:** Milestone 2 of 6: X adapter for discovery and collection (live runs
+supported), on top of the database, configuration, and synthetic demo.
 
 ## Requirements
 
@@ -16,13 +16,33 @@ demo discovery + collection.
 
 ## Setup
 
-```bash
-cp .env.example .env                 # settings; demo mode needs no API keys
-docker compose up -d                 # start PostgreSQL + pgvector on port 5433
-python3 -m venv .venv                # create an isolated Python environment
-source .venv/bin/activate            # use it in this terminal
-pip install -e ".[dev]"              # install this project and its dependencies
-```
+Run these once, in order, from the project folder:
+
+1. Create your settings file (demo mode needs no API keys):
+   ```bash
+   cp .env.example .env
+   ```
+2. Start PostgreSQL + pgvector on port 5433:
+   ```bash
+   docker compose up -d
+   ```
+3. Create an isolated Python environment:
+   ```bash
+   python3 -m venv .venv.nosync
+   ```
+4. Use it in this terminal (repeat in every new terminal):
+   ```bash
+   source .venv.nosync/bin/activate
+   ```
+5. Install this project and its dependencies:
+   ```bash
+   pip install -e ".[dev]"
+   ```
+
+The environment folder ends in `.nosync` so iCloud Drive won't sync it. If your
+project folder is synced (e.g. Desktop & Documents in iCloud), iCloud marks files
+in a normal `.venv` folder hidden, and Python then ignores them, which shows up as
+`ModuleNotFoundError: No module named 'misinfo'`.
 
 ## Run the demo
 
@@ -35,6 +55,26 @@ discovery and collection against `fixtures/demo_posts.json`, and prints statisti
 **Everything in demo mode is synthetic. No real accounts, no network calls, no money.**
 Dollar amounts shown in demo mode are simulated using X's real prices, so the budget
 logic is exercised exactly as it will be in live mode.
+
+## Live mode (X)
+
+Live runs use the official X API with pay-per-use credits.
+
+1. Add your bearer token to `.env` as `X_BEARER_TOKEN=...`.
+2. Copy `configs/x_small.json`, then edit the dates, terms, and limits.
+   - Dates within the last 7 days use X's recent search; older dates use
+     full-archive search automatically.
+   - `budget_cap_usd` is enforced before every request. A run that hits it stops
+     cleanly and can be resumed with a higher cap.
+3. Run it: `misinfo run --config configs/x_small.json`
+
+Discovery searches exclude reposts (`-is:retweet`) so accounts are found by what
+they wrote. Reposts are still collected from each selected account's timeline and
+labeled `repost`.
+
+Costs: $0.005 per post read and $0.010 per user read. X bills each item at most
+once per UTC day, so recorded costs are upper bounds. `configs/x_small.json` costs
+at most about $0.51.
 
 ## Commands
 

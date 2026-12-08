@@ -47,6 +47,7 @@ class RunConfig:
     max_accounts: int
     max_posts_per_account: int
     budget_cap_usd: Decimal
+    language: str | None = None     # e.g. 'en'; None = any language
 
     def __post_init__(self) -> None:
         # Validate everything up front, so a bad config fails BEFORE any
@@ -80,6 +81,9 @@ class RunConfig:
         if self.budget_cap_usd > HARD_BUDGET_CAP_USD:
             raise ConfigError(f"budget_cap_usd exceeds the hard limit of ${HARD_BUDGET_CAP_USD}")
 
+        if self.language is not None and not self.language.replace("-", "").isalpha():
+            raise ConfigError(f"language should be a code like 'en', got {self.language!r}")
+
     @classmethod
     def from_dict(cls, data: dict) -> RunConfig:
         try:
@@ -94,6 +98,7 @@ class RunConfig:
                 max_posts_per_account=data["max_posts_per_account"],
                 # str() first: Decimal(0.1) is inexact, Decimal("0.1") is exact.
                 budget_cap_usd=Decimal(str(data["budget_cap_usd"])),
+                language=data.get("language"),
             )
         except KeyError as missing:
             raise ConfigError(f"config is missing the setting {missing}") from None
@@ -115,13 +120,23 @@ class RunConfig:
             "max_accounts": self.max_accounts,
             "max_posts_per_account": self.max_posts_per_account,
             "budget_cap_usd": str(self.budget_cap_usd),
+            "language": self.language,
         }
+
+
+def _env(name: str, hint: str) -> str:
+    load_dotenv(PROJECT_ROOT / ".env")
+    value = os.environ.get(name)
+    if not value:
+        raise ConfigError(f"{name} is not set. {hint}")
+    return value
 
 
 def database_url() -> str:
     """Read DATABASE_URL from the environment (or the .env file)."""
-    load_dotenv(PROJECT_ROOT / ".env")
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise ConfigError("DATABASE_URL is not set. Copy .env.example to .env first.")
-    return url
+    return _env("DATABASE_URL", "Copy .env.example to .env first.")
+
+
+def x_bearer_token() -> str:
+    """The X API bearer token. Never printed, logged, or stored in the database."""
+    return _env("X_BEARER_TOKEN", "Add your X API bearer token to .env.")

@@ -17,7 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from misinfo.config import PROJECT_ROOT
-from misinfo.platforms.base import Platform, PlatformAccount, PlatformError, PlatformPost
+from misinfo.platforms.base import (FetchResult, Platform, PlatformAccount, PlatformError,
+                                   PlatformPost)
 
 DEFAULT_FIXTURE = PROJECT_ROOT / "fixtures" / "demo_posts.json"
 HASHTAG_PATTERN = re.compile(r"#\w+")
@@ -41,7 +42,9 @@ class DemoPlatform(Platform):
     def search_posts(self, term, start, end, max_results):
         matches = [p for p in self._posts
                    if _in_range(p.posted_at, start, end) and _matches(p.text, term)]
-        return _newest_first(matches)[:max_results]
+        posts = _newest_first(matches)[:max_results]
+        authors = {p.author.platform_account_id for p in posts}
+        return FetchResult(posts, post_reads=len(posts), user_reads=len(authors))
 
     def fetch_account_posts(self, account, start, end, max_results):
         if account.platform_account_id in self._failing_ids:
@@ -50,7 +53,8 @@ class DemoPlatform(Platform):
         own = [p for p in self._posts
                if p.author.platform_account_id == account.platform_account_id
                and _in_range(p.posted_at, start, end)]
-        return _newest_first(own)[:max_results]
+        posts = _newest_first(own)[:max_results]
+        return FetchResult(posts, post_reads=len(posts), user_reads=0)
 
     # --- Converting fixture JSON into the shared data classes ---
     # A real adapter (x.py) does the same job for X's API responses.

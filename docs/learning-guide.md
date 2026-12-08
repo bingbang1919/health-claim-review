@@ -70,6 +70,7 @@ point and resume without duplicates or double charges.
 | `config.py` | Loads and validates a run's settings; reads `DATABASE_URL` from `.env`. | Fail fast: a bad config is rejected before any API call or database write. |
 | `platforms/base.py` | The interface every platform must implement, plus the shared `PlatformAccount` and `PlatformPost` classes. | Adapter pattern: the pipeline never sees platform-specific formats. |
 | `platforms/demo.py` | A fake platform that serves the fixtures with real platform behavior (limits, date filtering, newest first, failures). | Test the real pipeline with fake inputs, not a separate fake pipeline. |
+| `platforms/x.py` | The real X adapter: builds queries, picks recent vs. full-archive search, paginates, handles rate limits and errors, and translates X's JSON into the shared classes. | All X-specific knowledge lives in this one file. |
 | `platforms/__init__.py` | `get_platform("demo")` returns the right adapter. | One place to register platforms. |
 | `db.py` | **Every SQL statement in the project.** | Keeps data access reviewable in one place. |
 | `budget.py` | Checks worst-case cost before each paid call; logs actual cost after. | Spending is read from the database, so resumed runs count earlier spending. |
@@ -85,6 +86,8 @@ point and resume without duplicates or double charges.
 | File | Purpose |
 |---|---|
 | `test_config_and_demo.py` | Checks config validation and the demo platform's behavior. Runs in milliseconds with no database. |
+| `test_x_platform.py` | Checks the X adapter against fake HTTP responses: parsing, pagination, billing, rate limits, and each kind of error. No network, no money. |
+| `configs/x_small.json` | A tiny live run (2 hashtags, 3 accounts, at most ~$0.51) for testing against the real API. |
 
 ---
 
@@ -200,6 +203,62 @@ Discovery and collection depend on an *interface*, not on X. Adding a platform m
 writing one class. The demo platform is just another adapter, so the demo tests the
 real pipeline code.
 
+### Milestone 2: working with an external API
+
+### 3.16 Mapping someone else's schema onto yours
+**Where:** `to_post`, `to_account`, `classify_references` in `platforms/x.py`.
+X's JSON is not your data model. The adapter translates: X's `referenced_tweets`
+with type `retweeted` becomes your `post_type = 'repost'`, long-form text replaces the
+short preview, and a missing author becomes a minimal account instead of a crash.
+Two docs pages disagree on some field names, so the code accepts both spellings.
+**Healthcare parallel:** this is exactly what health data integration work is: mapping
+each hospital system's format onto a shared model (OMOP, FHIR).
+
+### 3.17 Pagination
+**Where:** `XPlatform._paginate`.
+APIs return results a page at a time with a token pointing to the next page. The loop
+stops when it has enough posts, when there is no next token, or after a safety maximum
+of pages. Note that the two endpoints name the token parameter differently
+(`next_token` for search, `pagination_token` for timelines). Small differences like
+this are common.
+
+### 3.18 What you keep vs. what you pay for
+**Where:** `FetchResult` in `platforms/base.py`.
+X's smallest page is 10 posts. Asking for 3 returns 10, and you pay for 10. The adapter
+keeps 3 but reports 10 billed, so the usage log is honest. The worst-case estimate
+before each call includes this overshoot. Post reads and user reads are logged as
+separate rows because they have different prices: adding them together would make
+"units" meaningless.
+
+### 3.19 Rate limits, retries, and backoff
+**Where:** `XPlatform._get`, `_respect_rate_limit`.
+- **Rate limit headers** say how many requests remain and when the window resets; the
+  adapter waits instead of getting rejected.
+- **HTTP 429** ("too many requests") means wait the `retry-after` seconds, then retry.
+- **Network errors and 5xx** (server-side problems) are retried with **exponential
+  backoff**: wait 2s, then 4s, so a struggling server isn't hammered.
+
+### 3.20 Errors that stop one item vs. errors that stop everything
+**Where:** `PlatformError` vs. `PlatformFatalError`.
+A deleted or private account (404, or an error inside a 200 response) only affects
+that account: record it and continue. A bad token (401), no credits or spend limit
+reached, or a malformed request (400) will fail every request, so the run stops
+immediately instead of burning through the list. `PlatformFatalError` deliberately is
+*not* a subclass of `PlatformError`, so code that catches one never swallows the other.
+
+### 3.21 Making code testable by injecting dependencies
+**Where:** `XPlatform.__init__(session=..., sleep=..., now=...)`.
+The adapter receives its HTTP session, its sleep function, and its clock instead of
+creating them. Tests pass in fakes, so they run in under a second, never touch the
+network, never wait, and can pretend it's any date. This is called **dependency
+injection**.
+
+### 3.22 Keeping secrets secret
+**Where:** `config.x_bearer_token`, `XPlatform.__repr__`.
+The token is read from `.env` (git-ignored), sent only in the request header, never
+printed, logged, or stored in the database. `__repr__` hides it even if the object
+shows up in an error message.
+
 ---
 
 ## 4. Queries to try
@@ -256,5 +315,5 @@ Ways to describe milestone 1 in an interview or presentation:
 
 ## 6. Coming next
 
-- **Milestone 2–3:** `platforms/x.py`, the real X adapter. New concepts: API authentication, pagination, rate limits, mapping an external schema onto yours.
+- **Milestone 3:** a first small live run, checking real data against expectations (field names, post types, missing data, actual vs. estimated cost).
 - **Milestone 4:** `segment.py` and `classify/`. New concepts: character offsets for traceable quotes, storing model outputs with their version and confidence.

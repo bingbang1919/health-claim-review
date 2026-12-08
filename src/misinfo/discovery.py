@@ -8,7 +8,7 @@ from __future__ import annotations
 from misinfo import db
 from misinfo.budget import Budget
 from misinfo.config import RunConfig
-from misinfo.platforms.base import Platform
+from misinfo.platforms.base import SEARCH, Platform
 
 
 def discover(conn, platform: Platform, budget: Budget, run_id: int, config: RunConfig) -> None:
@@ -20,24 +20,23 @@ def discover(conn, platform: Platform, budget: Budget, run_id: int, config: RunC
             continue
 
         limit = config.max_discovery_posts_per_term
-        budget.ensure_can_spend(platform.worst_case_cost(limit, include_authors=True))
+        budget.ensure_can_spend(platform.worst_case_cost(SEARCH, limit))
 
-        posts = platform.search_posts(term, config.start_date, config.end_date, limit)
+        result = platform.search_posts(term, config.start_date, config.end_date, limit)
 
         # Log the cost in its own statement FIRST. The money is spent the
         # moment the API answers, so the record must survive even if
         # storing the results below fails.
-        budget.record("search_posts", len(posts),
-                      platform.actual_cost(posts, include_authors=True))
+        budget.record_fetch(SEARCH, result, platform)
 
         # Store results as one unit: all of this term's rows, or none.
         with conn.transaction():
-            for post in posts:
+            for post in result.posts:
                 account_id = db.upsert_account(conn, platform.name, post.author)
                 post_id = db.upsert_post(conn, platform.name, post, account_id)
                 db.add_discovery(conn, run_id, term, post_id)
 
-        print(f"  {term}: {len(posts)} posts (limit {limit})")
+        print(f"  {term}: {len(result.posts)} posts (limit {limit})")
 
 
 def select_accounts(conn, run_id: int, config: RunConfig) -> None:

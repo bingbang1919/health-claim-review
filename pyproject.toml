@@ -14,6 +14,7 @@ requires-python = ">=3.10"
 dependencies = [
     "psycopg[binary]>=3.1",   # PostgreSQL driver (version 3 of psycopg)
     "python-dotenv>=1.0",     # loads settings from the .env file
+    "requests>=2.31",         # HTTP client for the X API
 ]
 
 [project.optional-dependencies]

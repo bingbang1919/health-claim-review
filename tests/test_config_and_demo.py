@@ -53,20 +53,20 @@ START, END = date(2026, 10, 1), date(2026, 11, 30)
 
 
 def test_search_respects_limit_and_order():
-    posts = DemoPlatform().search_posts("#detox", START, END, max_results=3)
+    posts = DemoPlatform().search_posts("#detox", START, END, max_results=3).posts
     assert [p.platform_post_id for p in posts] == ["syn-p-030", "syn-p-040", "syn-p-001"]
 
 
 def test_hashtag_match_is_exact():
     # '#detox' must not match a hypothetical '#detoxwater'; case-insensitive.
-    posts = DemoPlatform().search_posts("#DETOX", START, END, max_results=50)
+    posts = DemoPlatform().search_posts("#DETOX", START, END, max_results=50).posts
     assert all("#detox" in p.text.lower() for p in posts)
 
 
 def test_account_posts_respect_date_range_and_limit():
     platform = DemoPlatform()
-    account = platform.search_posts("#detox", START, END, 50)[2].author  # demo_natural_remedies
-    posts = platform.fetch_account_posts(account, START, END, max_results=5)
+    account = platform.search_posts("#detox", START, END, 50).posts[2].author  # demo_natural_remedies
+    posts = platform.fetch_account_posts(account, START, END, max_results=5).posts
     ids = [p.platform_post_id for p in posts]
     assert ids == ["syn-p-001", "syn-p-002", "syn-p-003", "syn-p-007", "syn-p-004"]
     assert "syn-p-006" not in ids          # outside the date range
@@ -75,7 +75,7 @@ def test_account_posts_respect_date_range_and_limit():
 
 def test_simulated_failure():
     platform = DemoPlatform()
-    failing = next(p.author for p in platform.search_posts("#naturalhealth", START, END, 50)
+    failing = next(p.author for p in platform.search_posts("#naturalhealth", START, END, 50).posts
                    if p.author.username == "demo_broken_feed")
     with pytest.raises(PlatformError):
         platform.fetch_account_posts(failing, START, END, 5)

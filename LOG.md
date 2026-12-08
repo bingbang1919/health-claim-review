@@ -7,6 +7,9 @@ Target: 30–40 hours. Record time and decisions as you go.
 | 2026-12-08 | | Planning: chose PostgreSQL + pgvector, X as the main platform, Jev for classification with a curated claim catalog (no LLM), $100 budget, embeddings as first stretch goal. |
 | 2026-12-08 | | Milestone 1: schema (16 tables + 1 view), config validation, synthetic fixtures, demo platform, discovery, account selection, collection, budget cap, resume, stats, tests. |
 
+| 2026-12-08 | | Milestone 2: X adapter (recent/full-archive search, timelines, pagination, rate limits, retries, fatal vs. per-account errors), billed-vs-kept cost tracking, 21 new tests. Moved virtual env to `.venv.nosync` because iCloud Desktop sync hid its files from Python. |
+| 2026-12-08 | | First live X run (`configs/x_small.json`): 20 discovery posts, 18 accounts, 3 collected (23 posts), $0.395 recorded vs. $0.51 worst case. Confirmed live field names are `referenced_tweets` / `note_tweet`; all three reference types appear. Reposts arrive as truncated "RT @..." text (max 140 chars), which matters for claim attribution in milestone 4. |
+
 ## Decisions and why
 
 - **PostgreSQL over MongoDB/Firebase:** the data is highly relational (runs, many-to-many discoveries, claims linked to references), and SQL is the standard in healthcare and research data.
@@ -16,7 +19,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 ## Milestones
 
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
-2. [ ] X adapter: hashtag discovery
+2. [x] X adapter: hashtag discovery and timelines
 3. [ ] X adapter: per-account collection, first small live run
 4. [ ] Sentence splitting + Jev classification
 5. [ ] Real claim catalog and reference passages

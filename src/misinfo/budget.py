@@ -37,3 +37,15 @@ class Budget:
 
     def record(self, operation: str, units: int, cost_usd: Decimal) -> None:
         db.log_usage(self.conn, self.run_id, self.service, operation, units, cost_usd)
+
+    def record_fetch(self, operation: str, result, platform) -> None:
+        """Log a platform call as one row per billed unit type.
+
+        Post reads and user reads have different prices, so adding them
+        into one "units" number would make the log meaningless.
+        """
+        self.record(f"{operation}:post_reads", result.post_reads,
+                    result.post_reads * platform.price_per_post_read)
+        if result.user_reads:
+            self.record(f"{operation}:user_reads", result.user_reads,
+                        result.user_reads * platform.price_per_user_read)
