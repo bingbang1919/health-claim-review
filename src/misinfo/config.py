@@ -49,6 +49,7 @@ class RunConfig:
     budget_cap_usd: Decimal
     language: str | None = None     # e.g. 'en'; None = any language
     min_followers: int = 0          # accounts below this are discovered but never selected
+    discovery_slices: int = 1       # split the date range into this many equal time slices
 
     def __post_init__(self) -> None:
         # Validate everything up front, so a bad config fails BEFORE any
@@ -88,6 +89,16 @@ class RunConfig:
         if not isinstance(self.min_followers, int) or self.min_followers < 0:
             raise ConfigError("min_followers must be a whole number, 0 or more")
 
+        days = (self.end_date - self.start_date).days + 1
+        if not isinstance(self.discovery_slices, int) or self.discovery_slices < 1:
+            raise ConfigError("discovery_slices must be a whole number, 1 or more")
+        if self.discovery_slices > days:
+            raise ConfigError(f"discovery_slices ({self.discovery_slices}) is more than "
+                              f"the {days} days in the date range")
+        if self.discovery_slices > self.max_discovery_posts_per_term:
+            raise ConfigError("discovery_slices is larger than max_discovery_posts_per_term, "
+                              "so some slices would get no posts")
+
     @classmethod
     def from_dict(cls, data: dict) -> RunConfig:
         try:
@@ -106,6 +117,7 @@ class RunConfig:
                 # .get with a default: configs (and stored runs) from before
                 # this setting existed still load, meaning "no minimum".
                 min_followers=data.get("min_followers", 0),
+                discovery_slices=data.get("discovery_slices", 1),
             )
         except KeyError as missing:
             raise ConfigError(f"config is missing the setting {missing}") from None
@@ -129,6 +141,7 @@ class RunConfig:
             "budget_cap_usd": str(self.budget_cap_usd),
             "language": self.language,
             "min_followers": self.min_followers,
+            "discovery_slices": self.discovery_slices,
         }
 
 

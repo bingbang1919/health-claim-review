@@ -74,6 +74,17 @@ class FetchResult:
     user_reads: int                 # billed user reads
 
 
+@dataclass(frozen=True)
+class CountResult:
+    """How many posts matched a query, per day, without fetching any posts."""
+    query: str                      # exact query sent, so the result is reproducible
+    total: int
+    daily: dict[str, int]           # "2026-11-08" -> 41
+    requests: int                   # billed requests
+    cost_usd: Decimal
+    complete: bool = True           # False if a page limit stopped counting early
+
+
 def stable_id(platform_id: str | None, canonical_url: str | None) -> str:
     """Prefer the platform's own ID; fall back to the canonical URL."""
     if platform_id:
@@ -101,6 +112,16 @@ class Platform(ABC):
     def fetch_account_posts(self, account: PlatformAccount, start: date, end: date,
                             max_results: int) -> FetchResult:
         """An account's own posts in the date range, newest first."""
+
+    # --- Optional: post counts (used to choose search terms) ---
+
+    def count_posts(self, term: str, start: date, end: date) -> CountResult:
+        """Daily number of posts matching a term, without fetching posts."""
+        raise NotImplementedError(f"{self.name} cannot count posts")
+
+    def worst_case_count_cost(self, start: date, end: date) -> Decimal:
+        """Most counting one term over this date range could cost."""
+        raise NotImplementedError(f"{self.name} cannot count posts")
 
     # --- Cost helpers, used by the budget before and after each call ---
 

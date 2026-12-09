@@ -80,6 +80,8 @@ point and resume without duplicates or double charges.
 | `references.py` | Loads the catalog and reference passages from JSON. | Keyed by slug, so reloading updates rather than duplicates. |
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
+| `sampling.py` | Splits a date range into equal time slices and shares posts evenly across them. Pure functions: no database, no network. | Stratified sampling. |
+| `volume.py` | Measures daily post volume for candidate search terms using the cheap counting endpoint, stores each result, and prints a comparison. | Measure before you spend; keep the evidence for your choices. |
 | `cli.py` | Parses commands and calls the modules. No logic of its own. | Thin entry points are easy to replace (e.g. with Streamlit later). |
 
 ### Tests (`tests/`)
@@ -284,6 +286,60 @@ what you see when you print it. `clean_text` removes every Unicode control chara
 before printing. It's the same principle as parameterized SQL (3.10): data written by
 strangers is never allowed to act as instructions, whether to a database, a terminal,
 or (in milestone 4) a classifier.
+
+### Milestone 3: collecting well
+
+### 3.25 Schema migrations
+**Where:** the `ALTER TABLE usage_log ...` statement in `schema.sql`.
+`usage_log.run_id` had to become optional so that spending outside a run (measuring
+hashtags) could still be logged. Changing the `CREATE TABLE` line only affects *new*
+databases, because `CREATE TABLE IF NOT EXISTS` skips tables that already exist. Your
+existing database, with paid live data in it, needed an explicit `ALTER TABLE`.
+A change to an existing schema is a **migration**. Good migrations are:
+- **safe to rerun** (dropping NOT NULL twice does nothing),
+- **non-destructive** (no data lost; all runs survived),
+- **recorded in code** next to the schema, never typed once by hand and forgotten.
+Larger projects use migration tools (Alembic, Flyway) that number each change and
+track which have been applied. The idea is the same.
+
+### 3.26 Measure before you spend, and keep the evidence
+**Where:** `volume.py`, the `term_volume_checks` table, `confirm_spend` in `cli.py`.
+Counting posts costs a cent per hashtag; collecting them costs dollars. So candidate
+terms are measured first, and every measurement is stored with its exact query and
+date range. When someone asks "why these hashtags?", the answer is a table, not a
+memory. Any command that spends real money shows its worst-case cost and asks first;
+without a terminal to ask in, it refuses unless `--yes` is given.
+**Research parallel:** checking how many patients meet the inclusion criteria before
+committing to a study design.
+
+### 3.27 Sampling bias and stratified sampling
+**Where:** `sampling.py`, `discover` in `discovery.py`, `discovery_slices` in the config.
+**The bias:** search returns the newest posts first. Asking for 60 posts from a 30-day
+window can return 60 posts from the last afternoon. In the term check, #cancercure had
+69 of its 284 monthly posts on a single day; an unstratified sample would have been
+mostly that day.
+**The fix:** split the window into equal **strata** (here, 4 slices of about a week)
+and take an equal share from each. A burst can only fill its own slice.
+**The trade-off:** a quiet slice can come up short, and its unused share is *not*
+handed to busier slices, because that would reintroduce the bias. The demo shows this:
+the October slice had no matching posts, so the sliced sample was smaller. Within each
+slice, results are still newest-first; more slices means less of that leftover bias,
+but more API calls.
+**Research parallel:** stratified sampling is how studies make sure each age group,
+site, or time period is represented, instead of whichever is easiest to recruit.
+
+### 3.28 Derive, don't store (again)
+**Where:** the per-slice counts in `stats.py`.
+Which slice found a post isn't stored anywhere. It's computed from the post's date
+and the run's saved config. Storing it would add a column that could disagree with
+the dates. The same rule applies as in 3.4.
+
+### 3.29 Finer-grained resume
+**Where:** `db.has_discoveries_between`.
+Resuming is now per slice, not per term: a run stopped halfway through a term skips
+the slices it already paid for. A slice that found nothing is searched again, which is
+free because X bills per result returned. Tested by stopping a run with a tiny budget,
+resuming it, and confirming the total cost matched an uninterrupted run.
 
 ---
 

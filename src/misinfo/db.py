@@ -94,14 +94,33 @@ def mark_discovery_completed(conn, run_id: int) -> None:
 # Spending
 # ---------------------------------------------------------------------
 
-def log_usage(conn, run_id: int, service: str, operation: str,
+def log_usage(conn, run_id: int | None, service: str, operation: str,
               units: int, cost_usd: Decimal) -> None:
+    """run_id is None for paid calls made outside a pipeline run."""
     conn.execute(
         """
         INSERT INTO usage_log (run_id, service, operation, units, cost_usd)
         VALUES (%s, %s, %s, %s, %s)
         """,
         (run_id, service, operation, units, cost_usd),
+    )
+
+
+def total_real_spending(conn) -> Decimal:
+    row = conn.execute("SELECT COALESCE(SUM(spent_usd), 0) AS total FROM real_spending").fetchone()
+    return row["total"]
+
+
+def insert_volume_check(conn, platform: str, topic: str | None, term: str, result,
+                        start_date, end_date) -> None:
+    conn.execute(
+        """
+        INSERT INTO term_volume_checks (platform, topic, search_term, query, start_date,
+                                        end_date, total_posts, daily_counts)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (platform, topic, term, result.query, start_date, end_date, result.total,
+         Jsonb(result.daily)),
     )
 
 
@@ -183,12 +202,26 @@ def add_discovery(conn, run_id: int, search_term: str, post_id: int) -> None:
     )
 
 
-def searched_terms(conn, run_id: int) -> set[str]:
-    """Terms that already have results in this run (skipped when resuming)."""
-    rows = conn.execute(
-        "SELECT DISTINCT search_term FROM discoveries WHERE run_id = %s", (run_id,)
-    ).fetchall()
-    return {r["search_term"] for r in rows}
+def has_discoveries_between(conn, run_id: int, search_term: str, start, end) -> bool:
+    """Does this run already have results for this term in this date slice?
+
+    Used when resuming: a slice with results was already searched (and
+    paid for), so it is skipped. A slice whose search found nothing is
+    searched again, which costs nothing because X bills per result.
+    Dates are compared in UTC, the same way the slices were searched.
+    """
+    row = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM discoveries d JOIN posts p ON p.id = d.post_id
+            WHERE d.run_id = %s AND d.search_term = %s
+              AND (p.posted_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s
+        ) AS found
+        """,
+        (run_id, search_term, start, end),
+    ).fetchone()
+    return row["found"]
 
 
 # ---------------------------------------------------------------------

@@ -200,3 +200,50 @@ def test_worst_case_cost_includes_page_overshoot():
 def test_token_is_never_shown():
     platform, _, _ = make_platform()
     assert "TEST-TOKEN" not in repr(platform)
+
+
+# --- Post counts ---
+
+def bucket(day, n, key="tweet_count"):
+    return {"start": f"{day}T00:00:00.000Z", "end": f"{day}T23:59:59.000Z", key: n}
+
+
+def test_counts_accept_both_field_names_and_paginate():
+    page1 = {"data": [bucket("2026-11-08", 5), bucket("2026-11-09", 7)],
+             "meta": {"next_token": "MORE"}}
+    page2 = {"data": [bucket("2026-11-10", 3, key="post_count")], "meta": {}}
+    platform, session, _ = make_platform(FakeResponse(body=page1), FakeResponse(body=page2),
+                                         language="en")
+    result = platform.count_posts("#fluoride", date(2026, 11, 8), date(2026, 12, 7))
+
+    assert result.total == 15
+    assert result.daily == {"2026-11-08": 5, "2026-11-09": 7, "2026-11-10": 3}
+    assert result.query == "#fluoride -is:retweet lang:en"
+    assert result.requests == 2
+    assert result.cost_usd == Decimal("0.020")         # full archive: $0.01 per request
+    assert result.complete
+    assert session.calls[0]["url"].endswith("/tweets/counts/all")
+    assert session.calls[0]["params"]["granularity"] == "day"
+    assert session.calls[1]["params"]["next_token"] == "MORE"
+
+
+def test_recent_counts_are_cheaper():
+    platform, session, _ = make_platform(FakeResponse(body={"data": [], "meta": {}}))
+    result = platform.count_posts("#detox", date(2026, 12, 4), date(2026, 12, 7))
+    assert session.calls[0]["url"].endswith("/tweets/counts/recent")
+    assert result.cost_usd == Decimal("0.005")
+
+
+def test_counting_stops_at_page_limit_and_says_so():
+    endless = [FakeResponse(body={"data": [bucket("2026-11-08", 1)], "meta": {"next_token": "X"}})
+               for _ in range(10)]
+    platform, session, _ = make_platform(*endless)
+    result = platform.count_posts("#detox", date(2026, 11, 8), date(2026, 12, 7))
+    assert result.requests == 4 and len(session.calls) == 4
+    assert not result.complete
+
+
+def test_worst_case_count_cost():
+    platform, _, _ = make_platform()
+    assert platform.worst_case_count_cost(date(2026, 11, 8), date(2026, 12, 7)) == Decimal("0.040")
+    assert platform.worst_case_count_cost(date(2026, 12, 4), date(2026, 12, 7)) == Decimal("0.020")

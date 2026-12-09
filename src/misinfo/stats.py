@@ -5,7 +5,10 @@ Later milestones add claim and report statistics here.
 """
 from __future__ import annotations
 
+from datetime import date
+
 from misinfo import db
+from misinfo.sampling import date_slices, slice_index, split_evenly
 
 
 def ratio(part: int, whole: int) -> str:
@@ -36,17 +39,39 @@ def print_run_stats(conn, run_id: int) -> None:
         print(f"Stop reason: {run['error']}")
 
     # --- Discovery ---
-    print("\nDiscovery posts per search term "
-          f"(limit {config['max_discovery_posts_per_term']} each):")
-    for row in conn.execute(
+    # The time slice of each discovery is not stored: it is computed from
+    # the post's date and the run's config, so it can never disagree with them.
+    slices = date_slices(date.fromisoformat(config["start_date"]),
+                         date.fromisoformat(config["end_date"]),
+                         config.get("discovery_slices", 1))
+    shares = split_evenly(config["max_discovery_posts_per_term"], len(slices))
+    rows = conn.execute(
         """
-        SELECT search_term, COUNT(*) AS posts
-        FROM discoveries WHERE run_id = %s
-        GROUP BY search_term ORDER BY search_term
+        SELECT d.search_term, (p.posted_at AT TIME ZONE 'UTC')::date AS day
+        FROM discoveries d JOIN posts p ON p.id = d.post_id
+        WHERE d.run_id = %s
         """,
         (run_id,),
-    ):
-        print(f"  {row['search_term']}: {row['posts']}")
+    ).fetchall()
+    per_term: dict[str, list[int]] = {}
+    totals_by_term: dict[str, int] = {}
+    for row in rows:
+        term = row["search_term"]
+        counts = per_term.setdefault(term, [0] * len(slices))
+        totals_by_term[term] = totals_by_term.get(term, 0) + 1
+        index = slice_index(row["day"], slices) if row["day"] else None
+        if index is not None:
+            counts[index] += 1
+
+    print("\nDiscovery posts per search term "
+          f"(limit {config['max_discovery_posts_per_term']} each):")
+    if len(slices) > 1:
+        ranges = ", ".join(f"{s:%b %d}–{e:%b %d}" for s, e in slices)
+        print(f"  time slices: {ranges}; share per slice: {'/'.join(map(str, shares))}")
+    for term in sorted(per_term):
+        counts = per_term[term]
+        detail = f"  (per slice: {' / '.join(map(str, counts))})" if len(slices) > 1 else ""
+        print(f"  {term}: {totals_by_term[term]}{detail}")
 
     totals = conn.execute(
         """

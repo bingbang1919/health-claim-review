@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from misinfo.config import PROJECT_ROOT
-from misinfo.platforms.base import (FetchResult, Platform, PlatformAccount, PlatformError,
-                                   PlatformPost)
+from misinfo.platforms.base import (CountResult, FetchResult, Platform, PlatformAccount,
+                                   PlatformError, PlatformPost)
 
 DEFAULT_FIXTURE = PROJECT_ROOT / "fixtures" / "demo_posts.json"
 HASHTAG_PATTERN = re.compile(r"#\w+")
@@ -55,6 +55,23 @@ class DemoPlatform(Platform):
                and _in_range(p.posted_at, start, end)]
         posts = _newest_first(own)[:max_results]
         return FetchResult(posts, post_reads=len(posts), user_reads=0)
+
+    def count_posts(self, term, start, end):
+        """Counts from the fixtures; free. Mirrors X's query (reposts excluded)."""
+        daily: dict[str, int] = {}
+        day = start
+        while day <= end:
+            daily[day.isoformat()] = 0
+            day += timedelta(days=1)
+        for post in self._posts:
+            if (post.post_type != "repost" and _in_range(post.posted_at, start, end)
+                    and _matches(post.text, term)):
+                daily[post.posted_at.date().isoformat()] += 1
+        return CountResult(query=f"{term} -is:retweet", total=sum(daily.values()),
+                           daily=daily, requests=1, cost_usd=Decimal("0"))
+
+    def worst_case_count_cost(self, start, end):
+        return Decimal("0")
 
     # --- Converting fixture JSON into the shared data classes ---
     # A real adapter (x.py) does the same job for X's API responses.

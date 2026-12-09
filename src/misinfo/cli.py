@@ -11,6 +11,7 @@ modules. No pipeline logic lives here.
     misinfo resume RUN_ID             continue a stopped or failed run
     misinfo stats RUN_ID              print run statistics
     misinfo show RUN_ID               print the posts a run found and collected
+    misinfo count-terms --terms FILE  measure post volume for candidate search terms
 """
 from __future__ import annotations
 
@@ -23,9 +24,25 @@ from misinfo.config import PROJECT_ROOT, ConfigError, RunConfig
 from misinfo.pipeline import resume_run, start_run
 from misinfo.references import load_references
 from misinfo.show import show_run
+from misinfo.volume import check_volumes, load_terms_file
+from misinfo.volume import worst_case_cost as volume_worst_case
 from misinfo.stats import print_run_stats
 
 DEMO_CONFIG = PROJECT_ROOT / "configs" / "demo.json"
+
+
+def confirm_spend(worst_case: Decimal, assume_yes: bool) -> bool:
+    """Show the most a command could cost, and ask before spending real money."""
+    if worst_case == 0:
+        return True
+    print(f"This could cost up to ${worst_case:.3f} of real API credits.")
+    if assume_yes:
+        print("Continuing (--yes given).")
+        return True
+    if not sys.stdin.isatty():
+        print("No interactive terminal to ask in. Rerun with --yes to confirm.")
+        return False
+    return input("Continue? [y/N] ").strip().lower() in ("y", "yes")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -52,6 +69,11 @@ def main(argv: list[str] | None = None) -> None:
     show = commands.add_parser("show", help="print the posts a run found and collected")
     show.add_argument("run_id", type=int)
     show.add_argument("--account", help="only this collected account (username, no @)")
+
+    count = commands.add_parser("count-terms", help="measure post volume for candidate terms")
+    count.add_argument("--terms", default=str(PROJECT_ROOT / "configs" / "candidate_terms.json"),
+                       help="terms file (JSON)")
+    count.add_argument("--yes", action="store_true", help="skip the cost confirmation")
 
     args = parser.parse_args(argv)
 
@@ -82,6 +104,13 @@ def main(argv: list[str] | None = None) -> None:
                 print_run_stats(conn, args.run_id)
             elif args.command == "show":
                 show_run(conn, args.run_id, args.account.lstrip("@") if args.account else None)
+            elif args.command == "count-terms":
+                terms = load_terms_file(args.terms)
+                if confirm_spend(volume_worst_case(terms), args.yes):
+                    db.apply_schema(conn)
+                    check_volumes(conn, terms)
+                else:
+                    print("Cancelled. Nothing was spent.")
     except ConfigError as error:
         sys.exit(f"Configuration error: {error}")
 

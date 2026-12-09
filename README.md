@@ -66,6 +66,11 @@ Live runs use the official X API with pay-per-use credits.
      full-archive search automatically.
    - `budget_cap_usd` is enforced before every request. A run that hits it stops
      cleanly and can be resumed with a higher cap.
+   - `discovery_slices` (optional, default 1) splits the date range into equal time
+     slices and takes an equal share of each term's posts from every slice. Without
+     it, search returns the newest posts first, so a 30-day sample can come entirely
+     from the last day. A slice with fewer posts than its share is not topped up
+     from other slices, so busy periods can't dominate.
    - `min_followers` (optional, default 0) keeps small accounts out of collection.
      They're still recorded as discovered and counted in statistics, just never
      selected. Accounts with an unknown follower count are skipped when a minimum
@@ -81,6 +86,20 @@ Costs: $0.005 per post read and $0.010 per user read. X bills each item at most
 once per UTC day, so recorded costs are upper bounds. `configs/x_small.json` costs
 at most about $0.51.
 
+## Choosing search terms
+
+Before collecting, measure how many posts each candidate hashtag gets:
+
+```bash
+misinfo count-terms --terms configs/candidate_terms.json
+```
+
+This uses X's counting endpoint, which returns numbers, not posts: about $0.01 per
+term for date ranges older than 7 days ($0.005 within the last 7). It shows the
+worst-case cost and asks before spending anything. Each result is saved in the
+`term_volume_checks` table, so the choice of terms can be justified later. A free
+demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
+
 ## Commands
 
 | Command | What it does |
@@ -93,6 +112,7 @@ at most about $0.51.
 | `misinfo resume RUN_ID [--budget-cap N]` | Continue a stopped run or retry failed accounts |
 | `misinfo stats RUN_ID` | Print statistics for a run |
 | `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |
+| `misinfo count-terms --terms FILE [--yes]` | Measure daily post volume for candidate search terms |
 | `pytest` | Run the tests (no database needed) |
 
 ## Read what a run collected

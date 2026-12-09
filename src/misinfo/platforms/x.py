@@ -27,7 +27,7 @@ from decimal import Decimal
 
 import requests
 
-from misinfo.platforms.base import (FETCH_ACCOUNT, SEARCH, FetchResult, Platform,
+from misinfo.platforms.base import (FETCH_ACCOUNT, SEARCH, CountResult, FetchResult, Platform,
                                    PlatformAccount, PlatformError, PlatformFatalError,
                                    PlatformPost)
 
@@ -35,12 +35,22 @@ BASE_URL = "https://api.x.com/2"
 RECENT_SEARCH = "/tweets/search/recent"
 ARCHIVE_SEARCH = "/tweets/search/all"
 TIMELINE = "/users/{id}/tweets"
+RECENT_COUNTS = "/tweets/counts/recent"
+ARCHIVE_COUNTS = "/tweets/counts/all"
+
+# Counts are billed per REQUEST, not per post counted.
+COUNT_PRICE_PER_REQUEST = {RECENT_COUNTS: Decimal("0.005"), ARCHIVE_COUNTS: Decimal("0.010")}
+# The docs don't say how many days one counts request covers. This cap
+# bounds the cost; if it is ever reached, the result is marked incomplete.
+MAX_COUNT_PAGES = 4
 
 # Which fields to ask for. Asking only for what we use keeps responses small.
 TWEET_FIELDS = "created_at,author_id,referenced_tweets,note_tweet,lang,public_metrics,conversation_id"
 USER_FIELDS = "username,name,public_metrics,protected,verified"
 
 PAGE_SIZES = {RECENT_SEARCH: (10, 100), ARCHIVE_SEARCH: (10, 500), TIMELINE: (5, 100)}
+# Note: since 2026-12-04 X applies OR before AND in queries. Our queries
+# use no OR; any future OR must be wrapped in explicit parentheses.
 MIN_SECONDS_BETWEEN = {ARCHIVE_SEARCH: 1.1}    # full archive allows 1 request/second
 MAX_QUERY_LENGTH = 512                         # the stricter (recent search) limit
 MAX_PAGES = 20                                 # safety stop for pagination loops
@@ -83,10 +93,7 @@ class XPlatform(Platform):
         if window is None:
             return FetchResult([], 0, 0)
         start_time, end_time = window
-
-        # Recent search only accepts start times within the last 7 days.
-        recent_ok = start_time > self.now() - timedelta(days=7) + timedelta(hours=1)
-        endpoint = RECENT_SEARCH if recent_ok else ARCHIVE_SEARCH
+        endpoint = RECENT_SEARCH if self._recent_ok(start_time) else ARCHIVE_SEARCH
 
         params = {
             "query": build_query(term, self.language),
@@ -124,6 +131,53 @@ class XPlatform(Platform):
             path, TIMELINE, params, max_results, token_param="pagination_token")
         posts = [to_post(t, account) for t in tweets]
         return FetchResult(posts, post_reads, user_reads=0)
+
+    def count_posts(self, term: str, start: date, end: date) -> CountResult:
+        query = build_query(term, self.language)   # same query discovery would send
+        window = self._time_window(start, end)
+        if window is None:
+            return CountResult(query, 0, {}, 0, Decimal("0"))
+        start_time, end_time = window
+        endpoint = RECENT_COUNTS if self._recent_ok(start_time) else ARCHIVE_COUNTS
+
+        params = {"query": query, "start_time": _iso(start_time),
+                  "end_time": _iso(end_time), "granularity": "day"}
+        daily: dict[str, int] = {}
+        requests_made = 0
+        token = None
+        for _ in range(MAX_COUNT_PAGES):
+            if token:
+                params["next_token"] = token
+            body = self._get(endpoint, endpoint, params)
+            requests_made += 1
+            for bucket in body.get("data") or []:
+                day = bucket["start"][:10]
+                # Docs pages disagree on the field name; accept both.
+                count = bucket.get("tweet_count", bucket.get("post_count", 0))
+                daily[day] = daily.get(day, 0) + int(count)
+            token = (body.get("meta") or {}).get("next_token")
+            if not token:
+                break
+
+        return CountResult(
+            query=query,
+            total=sum(daily.values()),
+            daily=dict(sorted(daily.items())),
+            requests=requests_made,
+            cost_usd=requests_made * COUNT_PRICE_PER_REQUEST[endpoint],
+            complete=token is None,
+        )
+
+    def worst_case_count_cost(self, start: date, end: date) -> Decimal:
+        window = self._time_window(start, end)
+        if window is None:
+            return Decimal("0")
+        endpoint = RECENT_COUNTS if self._recent_ok(window[0]) else ARCHIVE_COUNTS
+        return MAX_COUNT_PAGES * COUNT_PRICE_PER_REQUEST[endpoint]
+
+    def _recent_ok(self, start_time: datetime) -> bool:
+        """Recent endpoints only accept start times within the last 7 days."""
+        return start_time > self.now() - timedelta(days=7) + timedelta(hours=1)
 
     # -----------------------------------------------------------------
     # HTTP: pagination, rate limits, retries, errors

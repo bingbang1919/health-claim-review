@@ -40,9 +40,11 @@ CREATE TABLE IF NOT EXISTS runs (
 -- Every paid (or would-be-paid) API call is logged here.
 -- Note: runs has NO "spent_usd" column. Spending is computed from this
 -- table (see the run_spending view below) so the two can never disagree.
+-- run_id is NULL for paid calls made outside a pipeline run, such as
+-- measuring hashtag volume (see term_volume_checks).
 CREATE TABLE IF NOT EXISTS usage_log (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    run_id      BIGINT NOT NULL REFERENCES runs(id),
+    run_id      BIGINT REFERENCES runs(id),
     service     TEXT NOT NULL,                 -- e.g. 'x', 'jev', 'demo'
     operation   TEXT NOT NULL,                 -- e.g. 'search_posts'
     units       INTEGER NOT NULL CHECK (units >= 0),
@@ -51,6 +53,13 @@ CREATE TABLE IF NOT EXISTS usage_log (
 );
 CREATE INDEX IF NOT EXISTS usage_log_run_idx ON usage_log (run_id);
 
+-- MIGRATION (added in milestone 3). CREATE TABLE IF NOT EXISTS never
+-- changes a table that already exists, so a database created before
+-- this change still has NOT NULL on run_id. This statement updates it.
+-- It is safe to run repeatedly: dropping a constraint that is already
+-- gone does nothing.
+ALTER TABLE usage_log ALTER COLUMN run_id DROP NOT NULL;
+
 CREATE OR REPLACE VIEW run_spending AS
 SELECT r.id AS run_id,
        r.budget_cap_usd,
@@ -58,6 +67,33 @@ SELECT r.id AS run_id,
 FROM runs r
 LEFT JOIN usage_log u ON u.run_id = r.id
 GROUP BY r.id, r.budget_cap_usd;
+
+-- Real money spent per service across the whole project, including
+-- calls outside runs. The demo platform's simulated costs are excluded.
+CREATE OR REPLACE VIEW real_spending AS
+SELECT service,
+       COUNT(*)      AS calls,
+       SUM(cost_usd) AS spent_usd
+FROM usage_log
+WHERE service <> 'demo'
+GROUP BY service;
+
+-- One row per hashtag volume measurement: how many posts matched a
+-- search term over a date range, day by day. Kept so the choice of
+-- search terms can be justified later with the evidence behind it.
+CREATE TABLE IF NOT EXISTS term_volume_checks (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    platform      TEXT NOT NULL,
+    topic         TEXT,
+    search_term   TEXT NOT NULL,
+    query         TEXT NOT NULL,                -- the exact query sent, operators included
+    start_date    DATE NOT NULL,
+    end_date      DATE NOT NULL,
+    total_posts   INTEGER NOT NULL CHECK (total_posts >= 0),
+    daily_counts  JSONB NOT NULL,               -- {"2026-11-08": 41, ...}
+    checked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (end_date >= start_date)
+);
 
 
 -- =====================================================================
