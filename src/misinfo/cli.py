@@ -12,6 +12,7 @@ modules. No pipeline logic lives here.
     misinfo stats RUN_ID              print run statistics
     misinfo show RUN_ID               print the posts a run found and collected
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
+    misinfo segment RUN_ID            split a run's authored posts into sentences (free)
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from misinfo.estimate import estimate, estimate_remaining, print_preview
 from misinfo.pipeline import check_discovery_reusable, resume_run, start_run
 from misinfo.platforms import get_platform
 from misinfo.references import load_references
+from misinfo.segment import segment_run
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
@@ -106,6 +108,9 @@ def main(argv: list[str] | None = None) -> None:
                        help="terms file (JSON)")
     count.add_argument("--yes", action="store_true", help="skip the cost confirmation")
 
+    segment = commands.add_parser("segment", help="split a run's authored posts into sentences")
+    segment.add_argument("run_id", type=int)
+
     args = parser.parse_args(argv)
 
     try:
@@ -145,6 +150,9 @@ def main(argv: list[str] | None = None) -> None:
                 print_run_stats(conn, args.run_id)
             elif args.command == "show":
                 show_run(conn, args.run_id, args.account.lstrip("@") if args.account else None)
+            elif args.command == "segment":
+                db.apply_schema(conn)
+                segment_run(conn, args.run_id)
             elif args.command == "count-terms":
                 terms = load_terms_file(args.terms)
                 if confirm_spend(volume_worst_case(terms), args.yes):

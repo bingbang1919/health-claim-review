@@ -72,3 +72,14 @@ JOIN sampled_posts sp ON sp.account_collection_id = ac.id
 JOIN posts p          ON p.id = sp.post_id
 WHERE ac.run_id = :run_id
 GROUP BY 1 ORDER BY 2 DESC;
+
+\echo '== 6. Every stored sentence is an exact slice of its post (mismatches must be 0) =='
+-- SQL substring counts from 1; start_char counts from 0, like Python.
+SELECT COUNT(*) AS sentences,
+       COUNT(*) FILTER (WHERE substring(p.text FROM s.start_char + 1
+                                       FOR s.end_char - s.start_char) <> s.text) AS mismatches
+FROM account_collections ac
+JOIN sampled_posts sp ON sp.account_collection_id = ac.id
+JOIN segments s       ON s.post_id = sp.post_id
+JOIN posts p          ON p.id = s.post_id
+WHERE ac.run_id = :run_id;

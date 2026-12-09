@@ -407,6 +407,46 @@ def finish_collection(conn, collection_id: int, status: str, error: str | None =
 
 
 # ---------------------------------------------------------------------
+# Segments (sentences of posts)
+# ---------------------------------------------------------------------
+
+def posts_to_segment(conn, run_id: int) -> list[dict]:
+    """Authored posts collected in a run that have text and no segments yet.
+
+    Shared posts (reposts) are never segmented: they are someone else's
+    words, so no claim in them can be attributed to the account.
+    """
+    return conn.execute(
+        """
+        SELECT DISTINCT p.id, p.text
+        FROM account_collections ac
+        JOIN sampled_posts sp   ON sp.account_collection_id = ac.id
+        JOIN posts p            ON p.id = sp.post_id
+        JOIN post_authorship pa ON pa.post_id = p.id
+        WHERE ac.run_id = %s
+          AND pa.authorship = 'authored'
+          AND p.text IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM segments s WHERE s.post_id = p.id)
+        ORDER BY p.id
+        """,
+        (run_id,),
+    ).fetchall()
+
+
+def insert_segments(conn, post_id: int, segments, segmenter: str) -> None:
+    """Store all of one post's segments together (all or none)."""
+    with conn.transaction():
+        for seg in segments:
+            conn.execute(
+                """
+                INSERT INTO segments (post_id, position, start_char, end_char, text, segmenter)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (post_id, seg.position, seg.start_char, seg.end_char, seg.text, segmenter),
+            )
+
+
+# ---------------------------------------------------------------------
 # Reference material (catalog claims and sources)
 # ---------------------------------------------------------------------
 

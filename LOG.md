@@ -26,6 +26,8 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-09 | | Topic run (run 15, reusing run 10's discovery): 20 accounts, 322 posts, all authored, median sample span about 22 days (was about 50 hours), no wordless posts, $1.885 recorded. Spot check: about 20 of 25 random posts on-topic (misses: "digital detox", #CancerCure on stock posts). Run 14 was an accidental identical repeat of run 15, also recorded at $1.885; X probably billed the repeated posts once (same UTC day), so the recorded $12.08 project total is an upper bound. Compared in `docs/dataset.md`. |
 
+| 2026-12-09 | | Milestone 4 planned (sentence splitting, classifier interface + demo classifier, Jev adapter, real claim catalog moved up from milestone 5, hand-labeled accuracy check, full classification, docs). Step 1: `segment.py` + `misinfo segment` (blank lines and end punctuation split; abbreviations, leading mentions, trailing links handled; pieces without 2 real words dropped). Run 15: 318 of 322 posts gave 961 sentences, 0 quote mismatches. Migration 3: `segments.segmenter` + text-length CHECK. 98 tests. |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
@@ -42,8 +44,8 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
 2. [x] X adapter: hashtag discovery and timelines
-3. [ ] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
-4. [ ] Sentence splitting + Jev classification
+3. [x] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
+4. [ ] Sentence splitting (done) + Jev classification
 5. [ ] Real claim catalog and reference passages
 6. [ ] Reports and full statistics
 7. [ ] Stretch: embeddings to find claims missing from the catalog

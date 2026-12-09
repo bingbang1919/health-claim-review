@@ -278,9 +278,22 @@ CREATE TABLE IF NOT EXISTS segments (
     start_char  INTEGER NOT NULL CHECK (start_char >= 0),
     end_char    INTEGER NOT NULL,
     text        TEXT NOT NULL,
+    segmenter   TEXT NOT NULL,     -- which splitting rules made it, e.g. 'sentences-v1'
     CHECK (end_char > start_char),
+    CONSTRAINT segments_text_length_check CHECK (char_length(text) = end_char - start_char),
     UNIQUE (post_id, position)
 );
+-- Migration 3: segments made before the segmenter column existed.
+-- (The table was still empty when this was added, so NOT NULL is safe.)
+ALTER TABLE segments ADD COLUMN IF NOT EXISTS segmenter TEXT NOT NULL;
+-- PostgreSQL has no "ADD CONSTRAINT IF NOT EXISTS", so check the catalog first.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'segments_text_length_check') THEN
+        ALTER TABLE segments ADD CONSTRAINT segments_text_length_check
+            CHECK (char_length(text) = end_char - start_char);
+    END IF;
+END $$;
 
 -- Every answer Jev (or the demo classifier) gives, stored as-is.
 CREATE TABLE IF NOT EXISTS classifications (

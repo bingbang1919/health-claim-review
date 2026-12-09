@@ -180,6 +180,28 @@ def print_run_stats(conn, run_id: int) -> None:
     print(f"Accounts where under half the sampled posts are authored: "
           f"{ratio(mostly_shared, selected)}")
 
+    # --- Segmentation (sentences), once `misinfo segment` has run ---
+    seg = conn.execute(
+        """
+        SELECT COUNT(DISTINCT p.id) FILTER (WHERE pa.authorship = 'authored'
+                                              AND p.text IS NOT NULL) AS segmentable,
+               COUNT(DISTINCT s.post_id) AS segmented_posts,
+               COUNT(s.id) AS segments
+        FROM account_collections ac
+        JOIN sampled_posts sp   ON sp.account_collection_id = ac.id
+        JOIN posts p            ON p.id = sp.post_id
+        JOIN post_authorship pa ON pa.post_id = p.id
+        LEFT JOIN segments s    ON s.post_id = p.id
+        WHERE ac.run_id = %s
+        """,
+        (run_id,),
+    ).fetchone()
+    if seg["segments"]:
+        print(f"Authored posts with at least one sentence: "
+              f"{ratio(seg['segmented_posts'], seg['segmentable'])}")
+        print(f"Sentences: {seg['segments']} "
+              f"({seg['segments'] / seg['segmented_posts']:.1f} per segmented post)")
+
     print("Sampled post types:")
     for row in conn.execute(
         """

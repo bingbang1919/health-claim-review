@@ -83,6 +83,7 @@ point and resume without duplicates or double charges.
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
+| `segment.py` | Splits authored posts into sentences, storing exact character positions so every quote can be verified. The splitter is pure; `segment_run` stores the results. | Offsets, provenance, deterministic rules. |
 | `sampling.py` | Splits a date range into equal time slices and shares posts evenly across them. Pure functions: no database, no network. | Stratified sampling. |
 | `volume.py` | Measures daily post volume for candidate search terms using the cheap counting endpoint, stores each result, and prints a comparison. | Measure before you spend; keep the evidence for your choices. |
 | `cli.py` | Parses commands and calls the modules. No logic of its own. | Thin entry points are easy to replace (e.g. with Streamlit later). |
@@ -441,6 +442,32 @@ safeguards:
    match, or the copied rows wouldn't match the new run's config.
 2. **Provenance:** copied rows keep their original `discovered_at`, and the run
    records its source, so nothing looks newly searched when it wasn't.
+
+### 3.37 Quotes you can verify (character offsets)
+**Where:** `segment.py`, the `segments` table.
+Each sentence stores `start_char` and `end_char`, and the rule is strict:
+`post_text[start_char:end_char] == sentence`. Nothing inside a sentence is reworded
+or cleaned. Trimming only moves the edges. A report can then quote a post and anyone
+can check the quote character for character, the same standard as citing a chart.
+The database enforces part of it: a CHECK requires the text length to equal
+`end_char - start_char`, and `db/quality_checks.sql` check 6 compares every sentence
+with its post. On run 15 that was 961 sentences and 0 mismatches.
+**Gotcha:** Python and PostgreSQL count Unicode code points (an emoji is 1), but
+JavaScript counts UTF-16 units (an emoji is often 2). Offsets from one system can
+point at the wrong place in another.
+
+### 3.38 Look at real data before fixing rules
+The first version split at every line break. On run 15 that turned a VAERS list into
+fragments like "589 Deaths", which mean nothing alone, and broke sentences that wrap
+mid-line. Splitting only at blank lines and end punctuation cut the count from 1,238
+pieces to 961 meaningful ones. The rules are versioned (`segmenter = 'sentences-v1'`
+on every row), so if they change again, old and new segments can be told apart.
+
+### 3.39 Migrations that PostgreSQL can't express directly
+**Where:** migration 3 in `schema.sql`.
+`ADD COLUMN IF NOT EXISTS` exists, but `ADD CONSTRAINT IF NOT EXISTS` doesn't. The
+schema uses a `DO $$ ... $$` block that checks the system catalog (`pg_constraint`)
+first, so applying the schema stays safe to repeat.
 
 ---
 
