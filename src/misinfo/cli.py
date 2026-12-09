@@ -17,6 +17,7 @@ modules. No pipeline logic lives here.
     misinfo classify RUN_ID           answer the three questions for every sentence
     misinfo mentions RUN_ID           apply the review rules to stored answers (free)
     misinfo findings RUN_ID           show what the classifier found, account by account
+    misinfo page RUN_ID               write the findings as a web page (reports/run-N-findings.html)
     misinfo eval-sample RUN_ID --name N   draw sentences to hand-label; writes eval/N.csv
     misinfo eval-import N             read hand labels from eval/N.csv
     misinfo eval-report N             compare the classifier with the hand labels
@@ -154,6 +155,10 @@ def main(argv: list[str] | None = None) -> None:
     mentions.add_argument("run_id", type=int)
     mentions.add_argument("--model", help="whose answers to use (default: the one that classified most)")
 
+    page = commands.add_parser("page", help="write the findings as a web page to open in a browser")
+    page.add_argument("run_id", type=int)
+    page.add_argument("--out", help="file to write (default: reports/run-N-findings.html)")
+
     found = commands.add_parser("findings", help="show what the classifier found, per account")
     found.add_argument("run_id", type=int)
     found.add_argument("--account", help="only this account (username)")
@@ -277,6 +282,12 @@ def main(argv: list[str] | None = None) -> None:
             elif args.command == "mentions":
                 db.apply_schema(conn)
                 build_mentions(conn, args.run_id, args.model)
+            elif args.command == "page":
+                from misinfo.webpage import write_page
+                try:
+                    write_page(conn, args.run_id, args.out)
+                except ValueError as error:
+                    sys.exit(str(error))
             elif args.command == "findings":
                 from misinfo.findings import parse_stances
                 try:

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reports",
+      "runtimeExecutable": ".venv.nosync/bin/python",
+      "runtimeArgs": ["-m", "http.server", "8452", "--bind", "127.0.0.1", "--directory", "reports"],
+      "port": 8452
+    }
+  ]
+}
