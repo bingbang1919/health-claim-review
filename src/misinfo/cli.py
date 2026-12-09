@@ -161,6 +161,13 @@ def main(argv: list[str] | None = None) -> None:
     found.add_argument("--review", action="store_true", help="only findings that need review")
     found.add_argument("--gaps", action="store_true",
                        help="claims NOT in the catalog instead (possible catalog gaps)")
+    found.add_argument("--stance", help="only these stances, e.g. endorses or endorses,questions")
+    found.add_argument("--supporting", action="store_true",
+                       help="only sentences that endorse the claim (same as --stance endorses)")
+    found.add_argument("--summary", action="store_true",
+                       help="one line per claim: sentence counts and which accounts")
+    found.add_argument("--min-stance", type=float, metavar="P",
+                       help="only findings where Jev's stance confidence is at least P (0-1)")
 
     sample = commands.add_parser("eval-sample", help="draw sentences to hand-label")
     sample.add_argument("run_id", type=int)
@@ -269,7 +276,17 @@ def main(argv: list[str] | None = None) -> None:
                 db.apply_schema(conn)
                 build_mentions(conn, args.run_id, args.model)
             elif args.command == "findings":
-                show_findings(conn, args.run_id, args.account, args.claim, args.review, args.gaps)
+                from misinfo.findings import parse_stances
+                try:
+                    stances = parse_stances(args.stance)
+                except ValueError as error:
+                    sys.exit(str(error))
+                if args.min_stance is not None and not 0 <= args.min_stance <= 1:
+                    sys.exit("--min-stance is a confidence between 0 and 1, like 0.7.")
+                if args.supporting and "endorses" not in stances:
+                    stances.append("endorses")
+                show_findings(conn, args.run_id, args.account, args.claim, args.review, args.gaps,
+                              stances, args.summary, args.min_stance)
             elif args.command == "eval-sample":
                 db.apply_schema(conn)
                 sizes = {"health-words": args.health_words, "other": args.other}

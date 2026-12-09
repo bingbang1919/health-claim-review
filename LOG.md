@@ -48,6 +48,10 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-09 | | Dropped reference passages and cited reports (milestone 5). Added `misinfo findings RUN_ID` to show the findings: per account and claim, exact quotes (entities decoded for reading), stance, health-claim and match confidence, post link, and review reasons; filters `--account`, `--claim` (code like V2 or slug), `--review`, `--gaps`; identical repeated posts merged with a count. CLI now exits quietly when piped to `head`. 161 tests. |
 
+| 2026-12-09 | | `misinfo findings` gained `--stance` (one or more, short forms OK), `--supporting` (= endorses), and `--summary` (one block per claim, most-mentioned first: sentences, distinct sentences, accounts with counts, how many need review). Filtering by endorses prints a note that Jev mislabels some endorsing replies as rebuts. Run 15: 184 endorsing sentences from 12 accounts; top claims V2 (22 sentences, 4 accounts), D1 (21, the ad account), V7 (18, 5). 163 tests. |
+
+| 2026-12-09 | | Checked that Jev's scores separate claims from non-claims in run 15: health-claim scores are U-shaped (317 of 961 below 0.1, 235 above 0.9, about 160 between 0.3 and 0.7). Of the 184 endorsing findings, the endorse score has median 0.91 and minimum 0.38; 13 are below 0.6, mostly relayed headlines and hedged "may" claims that Jev splits between endorses and reports. Each finding now shows the stance score (`endorses 0.91 · claim 0.97 · match 0.88`), and `--min-stance P` keeps only findings at or above P (0.7 leaves 164 of 184 endorsing findings). |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
