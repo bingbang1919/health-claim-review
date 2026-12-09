@@ -15,6 +15,9 @@ modules. No pipeline logic lives here.
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
     misinfo segment RUN_ID            split a run's authored posts into sentences (free)
     misinfo classify RUN_ID           answer the three questions for every sentence
+    misinfo eval-sample RUN_ID --name N   draw sentences to hand-label; writes eval/N.csv
+    misinfo eval-import N             read hand labels from eval/N.csv
+    misinfo eval-report N             compare the classifier with the hand labels
 """
 from __future__ import annotations
 
@@ -33,12 +36,24 @@ from misinfo.classify import get_classifier
 from misinfo.classify.run import classify_run
 from misinfo.classify.base import ClassifierFatalError
 from misinfo.budget import BudgetExceeded
+from misinfo import evaluation
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
 from misinfo.stats import print_run_stats
 
 DEMO_CONFIG = PROJECT_ROOT / "configs" / "demo.json"
+
+
+def confirm_redo(count: int, model: str, assume_yes: bool) -> bool:
+    """Deleting answers is cheap to redo but still a deletion: ask."""
+    if assume_yes:
+        return True
+    if not sys.stdin.isatty():
+        print("Refusing to delete answers without a terminal; pass --yes.")
+        return False
+    reply = input(f"Delete {model}'s answers for {count} sample sentences and ask again? [y/N] ")
+    return reply.strip().lower() in ("y", "yes")
 
 
 def confirm_spend(worst_case: Decimal, assume_yes: bool) -> bool:
@@ -124,6 +139,28 @@ def main(argv: list[str] | None = None) -> None:
     classify.add_argument("--classifier", choices=["demo", "jev"],
                           help="default: demo for demo runs, jev for live runs")
     classify.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    classify.add_argument("--sample", metavar="NAME", help="only the sentences of this eval sample")
+    classify.add_argument("--redo", action="store_true",
+                          help="with --sample: replace this model's earlier answers (after a catalog change)")
+
+    sample = commands.add_parser("eval-sample", help="draw sentences to hand-label")
+    sample.add_argument("run_id", type=int)
+    sample.add_argument("--name", required=True, help="a name for the sample, e.g. run15-v1")
+    sample.add_argument("--health-words", type=int, default=evaluation.DEFAULT_SIZES["health-words"],
+                        help="sentences to draw that contain health words")
+    sample.add_argument("--other", type=int, default=evaluation.DEFAULT_SIZES["other"],
+                        help="sentences to draw from the rest")
+    sample.add_argument("--seed", type=int, default=evaluation.DEFAULT_SEED)
+
+    eval_import = commands.add_parser("eval-import", help="read hand labels from a sheet")
+    eval_import.add_argument("name")
+    eval_import.add_argument("--file", help="default: eval/NAME.csv")
+    eval_import.add_argument("--labeler", default=evaluation.DEFAULT_LABELER)
+
+    report = commands.add_parser("eval-report", help="compare the classifier with hand labels")
+    report.add_argument("name")
+    report.add_argument("--model", default=None, help="default: the pinned Jev model")
+    report.add_argument("--labeler", default=evaluation.DEFAULT_LABELER)
 
     args = parser.parse_args(argv)
 
@@ -186,12 +223,41 @@ def main(argv: list[str] | None = None) -> None:
                 except ValueError:
                     sys.exit(f"The {name} classifier isn't available yet.")
                 db.apply_schema(conn)
+                only = None
+                if args.redo and not args.sample:
+                    sys.exit("--redo only works with --sample.")
+                if args.sample:
+                    sample = db.get_eval_sample(conn, args.sample)
+                    if sample is None or sample["run_id"] != args.run_id:
+                        sys.exit(f"Run {args.run_id} has no eval sample named {args.sample!r}.")
+                    only = [row["segment_id"] for row in db.eval_items(conn, sample["id"])]
+                    if args.redo:
+                        if not confirm_redo(len(only), classifier.model, args.yes):
+                            sys.exit("Cancelled.")
+                        removed = db.delete_classifications(conn, args.run_id, only, classifier.model)
+                        print(f"Removed {removed} earlier answers from {classifier.model}.")
                 try:
                     classify_run(conn, args.run_id, classifier,
-                                 confirm=lambda worst: confirm_spend(worst, args.yes))
+                                 confirm=lambda worst: confirm_spend(worst, args.yes), only=only)
                 except (ClassifierFatalError, BudgetExceeded) as stop:
                     sys.exit(f"Classification stopped: {stop}\n"
                              f"Answers stored so far are kept; rerun to continue.")
+            elif args.command == "eval-sample":
+                db.apply_schema(conn)
+                sizes = {"health-words": args.health_words, "other": args.other}
+                try:
+                    evaluation.create_sample(conn, args.run_id, args.name, sizes, args.seed)
+                except ValueError as error:
+                    sys.exit(f"No sample made: {error}")
+            elif args.command == "eval-import":
+                try:
+                    if not evaluation.import_labels(conn, args.name, args.file, args.labeler):
+                        sys.exit(1)
+                except (ValueError, FileNotFoundError) as error:
+                    sys.exit(f"Nothing imported: {error}")
+            elif args.command == "eval-report":
+                from misinfo.classify.jev import PINNED_MODEL
+                evaluation.print_report(conn, args.name, args.model or PINNED_MODEL, args.labeler)
             elif args.command == "count-terms":
                 terms = load_terms_file(args.terms)
                 if confirm_spend(volume_worst_case(terms), args.yes):

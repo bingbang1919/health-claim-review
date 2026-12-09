@@ -465,8 +465,10 @@ def catalog_options(conn, synthetic: bool) -> list[dict]:
     ).fetchall()
 
 
-def segments_to_classify(conn, run_id: int, model: str) -> list[dict]:
-    """Sentences of a run's authored posts not yet classified by this model."""
+def segments_to_classify(conn, run_id: int, model: str,
+                         only: list[int] | None = None) -> list[dict]:
+    """Sentences of a run's authored posts not yet classified by this model.
+    only: limit to these segment ids (an evaluation sample)."""
     return conn.execute(
         """
         SELECT DISTINCT s.id AS segment_id, s.text AS sentence, p.text AS post_text,
@@ -479,9 +481,10 @@ def segments_to_classify(conn, run_id: int, model: str) -> list[dict]:
           AND NOT EXISTS (SELECT 1 FROM classifications c
                           WHERE c.run_id = %(run_id)s AND c.segment_id = s.id
                             AND c.model = %(model)s)
+          AND (%(only)s::bigint[] IS NULL OR s.id = ANY(%(only)s))
         ORDER BY s.post_id, s.position
         """,
-        {"run_id": run_id, "model": model},
+        {"run_id": run_id, "model": model, "only": only},
     ).fetchall()
 
 
@@ -533,7 +536,7 @@ def retire_catalog_claims(conn, keep_slugs: set[str], is_synthetic: bool) -> tup
     """Remove claims of this kind that are no longer in the catalog file.
 
     A claim nothing points at yet is deleted. A claim that classifications,
-    mentions, or references already use is kept (deleting it would break
+    mentions, references, or hand labels already use is kept (deleting it would break
     those records) and reported, so the curator can decide.
     """
     rows = conn.execute(
@@ -541,6 +544,7 @@ def retire_catalog_claims(conn, keep_slugs: set[str], is_synthetic: bool) -> tup
         SELECT c.id, c.slug,
                EXISTS (SELECT 1 FROM claim_mentions m WHERE m.catalog_claim_id = c.id)
             OR EXISTS (SELECT 1 FROM claim_references r WHERE r.catalog_claim_id = c.id)
+            OR EXISTS (SELECT 1 FROM gold_labels g WHERE g.catalog_claim_id = c.id)
             OR EXISTS (SELECT 1 FROM classifications k
                        WHERE k.question = 'which_claim' AND k.answer = c.slug) AS in_use
         FROM catalog_claims c
@@ -603,3 +607,141 @@ def link_claim_reference(conn, claim_id: int, passage_id: int, relation: str) ->
 def claim_ids_by_slug(conn) -> dict[str, int]:
     rows = conn.execute("SELECT id, slug FROM catalog_claims").fetchall()
     return {r["slug"]: r["id"] for r in rows}
+
+
+# ---------------------------------------------------------------------
+# Evaluation (hand labels)
+# ---------------------------------------------------------------------
+
+def distinct_run_sentences(conn, run_id: int) -> list[dict]:
+    """One row per distinct sentence text in a run (repeats would waste labels)."""
+    return conn.execute(
+        """
+        SELECT DISTINCT ON (normalized_text(s.text))
+               s.id AS segment_id, s.text AS sentence, p.text AS post_text
+        FROM account_collections ac
+        JOIN sampled_posts sp ON sp.account_collection_id = ac.id
+        JOIN posts p          ON p.id = sp.post_id
+        JOIN segments s       ON s.post_id = p.id
+        WHERE ac.run_id = %s
+        ORDER BY normalized_text(s.text), s.id
+        """,
+        (run_id,),
+    ).fetchall()
+
+
+def get_eval_sample(conn, name: str) -> dict | None:
+    return conn.execute("SELECT * FROM eval_samples WHERE name = %s", (name,)).fetchone()
+
+
+def create_eval_sample(conn, name: str, run_id: int, seed: int,
+                       strata: list[tuple[str, str, int]], items: list[tuple[int, int, str]]) -> int:
+    """strata: (stratum, rule, population); items: (item, segment_id, stratum). All or nothing."""
+    with conn.transaction():
+        sample_id = conn.execute(
+            "INSERT INTO eval_samples (name, run_id, seed) VALUES (%s, %s, %s) RETURNING id",
+            (name, run_id, seed),
+        ).fetchone()["id"]
+        for stratum, rule, population in strata:
+            conn.execute(
+                "INSERT INTO eval_strata (sample_id, stratum, rule, population) VALUES (%s, %s, %s, %s)",
+                (sample_id, stratum, rule, population),
+            )
+        for item, segment_id, stratum in items:
+            conn.execute(
+                "INSERT INTO eval_items (sample_id, item, segment_id, stratum) VALUES (%s, %s, %s, %s)",
+                (sample_id, item, segment_id, stratum),
+            )
+    return sample_id
+
+
+def eval_items(conn, sample_id: int) -> list[dict]:
+    """The sample's sentences with their post and stratum weight, in item order."""
+    return conn.execute(
+        """
+        SELECT i.item, i.segment_id, i.stratum, s.text AS sentence, p.text AS post_text,
+               st.population::float / COUNT(*) OVER (PARTITION BY i.stratum) AS weight
+        FROM eval_items i
+        JOIN eval_strata st ON st.sample_id = i.sample_id AND st.stratum = i.stratum
+        JOIN segments s     ON s.id = i.segment_id
+        JOIN posts p        ON p.id = s.post_id
+        WHERE i.sample_id = %s
+        ORDER BY i.item
+        """,
+        (sample_id,),
+    ).fetchall()
+
+
+def eval_strata(conn, sample_id: int) -> list[dict]:
+    return conn.execute(
+        """
+        SELECT st.stratum, st.rule, st.population, COUNT(i.item) AS drawn
+        FROM eval_strata st LEFT JOIN eval_items i
+             ON i.sample_id = st.sample_id AND i.stratum = st.stratum
+        WHERE st.sample_id = %s GROUP BY st.stratum, st.rule, st.population
+        ORDER BY st.stratum
+        """,
+        (sample_id,),
+    ).fetchall()
+
+
+def upsert_gold_label(conn, segment_id: int, labeler: str, is_health_claim: bool,
+                      claim_slug: str | None, stance: str | None, notes: str | None) -> None:
+    """claim_slug None (or 'other') on a health claim means a claim not in the catalog."""
+    claim_id = None
+    if claim_slug and claim_slug != "other":
+        claim_id = conn.execute("SELECT id FROM catalog_claims WHERE slug = %s",
+                                (claim_slug,)).fetchone()["id"]
+    conn.execute(
+        """
+        INSERT INTO gold_labels (segment_id, labeler, is_health_claim, catalog_claim_id,
+                                 stance, notes)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (segment_id, labeler) DO UPDATE SET
+            is_health_claim = EXCLUDED.is_health_claim,
+            catalog_claim_id = EXCLUDED.catalog_claim_id,
+            stance = EXCLUDED.stance,
+            notes = EXCLUDED.notes,
+            labeled_at = now()
+        """,
+        (segment_id, labeler, is_health_claim, claim_id, stance, notes),
+    )
+
+
+def eval_comparison(conn, sample_id: int, labeler: str, model: str) -> list[dict]:
+    """Each labeled sample sentence with the hand label and the model's raw answers
+    side by side (answer columns are NULL where the model hasn't run yet)."""
+    return conn.execute(
+        """
+        SELECT i.item, s.text AS sentence,
+               st.population::float / COUNT(*) OVER (PARTITION BY i.stratum) AS weight,
+               g.is_health_claim AS gold_claim,
+               CASE WHEN g.is_health_claim THEN COALESCE(cc.slug, 'other') END AS gold_slug,
+               g.stance AS gold_stance,
+               h.probability AS p_claim,
+               w.answer AS pred_slug, w.probability AS p_slug, w.raw -> 'options' AS options,
+               k.answer AS pred_stance
+        FROM eval_items i
+        JOIN eval_samples es ON es.id = i.sample_id
+        JOIN eval_strata st  ON st.sample_id = i.sample_id AND st.stratum = i.stratum
+        JOIN segments s      ON s.id = i.segment_id
+        JOIN gold_labels g   ON g.segment_id = i.segment_id AND g.labeler = %(labeler)s
+        LEFT JOIN catalog_claims cc ON cc.id = g.catalog_claim_id
+        LEFT JOIN classifications h ON h.run_id = es.run_id AND h.segment_id = i.segment_id
+             AND h.model = %(model)s AND h.question = 'is_health_claim'
+        LEFT JOIN classifications w ON w.run_id = es.run_id AND w.segment_id = i.segment_id
+             AND w.model = %(model)s AND w.question = 'which_claim'
+        LEFT JOIN classifications k ON k.run_id = es.run_id AND k.segment_id = i.segment_id
+             AND k.model = %(model)s AND k.question = 'stance'
+        WHERE i.sample_id = %(sample_id)s
+        ORDER BY i.item
+        """,
+        {"sample_id": sample_id, "labeler": labeler, "model": model},
+    ).fetchall()
+
+
+def delete_classifications(conn, run_id: int, segment_ids: list[int], model: str) -> int:
+    return conn.execute(
+        "DELETE FROM classifications WHERE run_id = %s AND model = %s AND segment_id = ANY(%s)",
+        (run_id, model, segment_ids),
+    ).rowcount

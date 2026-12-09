@@ -19,9 +19,11 @@ PROGRESS_EVERY = 100
 
 
 def classify_run(conn, run_id: int, classifier: Classifier,
-                 confirm: Callable[[Decimal], bool] | None = None) -> None:
+                 confirm: Callable[[Decimal], bool] | None = None,
+                 only: list[int] | None = None) -> None:
     """confirm(worst_case_usd) is asked before any paid call; returning
-    False cancels with nothing spent. None means no question (demo)."""
+    False cancels with nothing spent. None means no question (demo).
+    only: classify just these segment ids (an evaluation sample)."""
     run = db.get_run(conn, run_id)
     if run is None:
         print(f"Run {run_id} does not exist.")
@@ -38,7 +40,7 @@ def classify_run(conn, run_id: int, classifier: Classifier,
         return
     slugs = [c.slug for c in catalog]
 
-    todo = db.segments_to_classify(conn, run_id, classifier.model)
+    todo = db.segments_to_classify(conn, run_id, classifier.model, only)
     print(f"Classifying run {run_id} with {classifier.model}: {len(todo)} sentences to do, "
           f"{len(catalog)} catalog claims")
     # X sends "&amp;" etc.; the classifier should read what a person reads.

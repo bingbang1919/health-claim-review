@@ -89,6 +89,9 @@ point and resume without duplicates or double charges.
 | `classify/jev.py` | Jev adapter: one HTTP request per sentence asks all three questions, with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
 | `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
+| `evaluation.py` | Draws the stratified labeling sample, exports and imports the labeling sheet, prints the comparison report. | Reference standards; blinded labeling. |
+| `metrics.py` | Sensitivity, specificity, PPV, NPV with Wilson intervals and stratum weights; claim and stance agreement. | Diagnostic test accuracy. |
+| `docs/labeling-guide.md` | Instructions for hand labeling, with the same definitions Jev gets. | A codebook for raters. |
 | `segment.py` | Splits authored posts into sentences, storing exact character positions so every quote can be verified. The splitter is pure; `segment_run` stores the results. | Offsets, provenance, deterministic rules. |
 | `sampling.py` | Splits a date range into equal time slices and shares posts evenly across them. Pure functions: no database, no network. | Stratified sampling. |
 | `volume.py` | Measures daily post volume for candidate search terms using the cheap counting endpoint, stores each result, and prints a comparison. | Measure before you spend; keep the evidence for your choices. |
@@ -548,6 +551,45 @@ codes that overlap give inconsistent statistics.
   reported, because deleting it would orphan those records.
 
 Validation runs first and the writes run in one transaction, so a bad file changes nothing.
+
+### 3.48 Treat the classifier like a diagnostic test
+The hand labels are the reference standard; Jev is the index test. The report gives
+the familiar 2×2 numbers for "is it a health claim?" at several probability cutoffs:
+- **Sensitivity**: of real claims, how many Jev catches. A miss means a claim never
+  reaches the report.
+- **Specificity**: of non-claims, how many Jev correctly clears.
+- **Precision (PPV)**: of what Jev flags, how much is really a claim. Low PPV means
+  the professional wastes time on junk.
+
+Raising the cutoff trades sensitivity for specificity, like moving the cutoff on a
+lab test. The cutoff is chosen from these numbers, not assumed to be 0.5.
+
+### 3.49 Stratified sampling and weights
+Only some sentences are health claims, so 80 random sentences would contain few of
+them and sensitivity would rest on a handful of cases. Instead, the sample draws 50 of
+the 430 sentences that contain health words and 30 of the 407 that don't. Each
+sentence then carries a weight, population ÷ drawn (8.6 and 13.6), and the report's
+"run" columns re-weight to estimate the whole run.
+
+Clinical parallel: a case-control study oversamples cases. Sensitivity and
+specificity still hold within each group, but PPV depends on prevalence, so it must
+be re-weighted to the real population before it means anything.
+
+Schema note: `population` belongs to (sample, stratum), not to each item, so it
+lives in `eval_strata`. Repeating it on every `eval_items` row would be a transitive
+dependency (third normal form).
+
+### 3.50 Blind labels, confidence intervals, and gold labels by sentence
+- **Blind:** the labeling sheet has no classifier answers, and Jev isn't run on the
+  sample until the labels are in. Seeing a model's answer biases a rater toward it.
+- **Wilson intervals:** with 20–30 positives, "85% sensitivity" could plausibly be
+  anywhere from about 65% to 95%. The Wilson interval stays within 0–100% and behaves
+  well at small n, unlike the textbook ± 1.96·SE.
+- **Labels belong to sentences:** `gold_labels` is keyed by (segment, labeler), not
+  by sample, so a label is reused by any later sample, and a second rater can be
+  added later to measure agreement between people.
+- **The import is all or nothing:** it checks every row (codes, stance words, the
+  sentence text still matching) and lists every problem in one pass.
 
 ---
 

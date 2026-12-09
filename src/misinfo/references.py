@@ -18,6 +18,8 @@ TOPICS = {"vaccines", "cancer", "detox", "fluoride", "general",
           # topics used by the synthetic demo catalog
           "nutrition", "supplements", "food safety", "dermatology"}
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# Short codes people use for claims (V1, C3, ...), as printed in the review PDF.
+CODE_PREFIX = {"vaccines": "V", "cancer": "C", "detox": "D", "fluoride": "F", "general": "G"}
 DEMO_REFERENCES = PROJECT_ROOT / "fixtures" / "references.json"
 
 
@@ -83,3 +85,18 @@ def load_catalog(conn, path: Path = REAL_CATALOG) -> None:
     if kept:
         print(f"  kept {len(kept)} claims no longer in the file because answers already "
               f"use them: {', '.join(kept)}")
+
+
+def claim_codes(claims: list[dict]) -> dict[str, str]:
+    """slug -> short code, numbered in file order within each topic (V1, V2, ..., C1, ...)."""
+    counts: dict[str, int] = {}
+    codes = {}
+    for claim in claims:
+        prefix = CODE_PREFIX[claim["topic"]]
+        counts[prefix] = counts.get(prefix, 0) + 1
+        codes[claim["slug"]] = f"{prefix}{counts[prefix]}"
+    return codes
+
+
+def real_catalog_claims(path: Path = REAL_CATALOG) -> list[dict]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))["claims"]

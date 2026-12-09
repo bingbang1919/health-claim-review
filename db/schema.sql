@@ -362,3 +362,60 @@ CREATE TABLE IF NOT EXISTS embeddings (
     UNIQUE (segment_id, model_name),
     UNIQUE (catalog_claim_id, model_name)
 );
+
+
+-- =====================================================================
+-- 7. EVALUATION  (milestone 4): hand labels that measure the classifier
+-- =====================================================================
+
+-- A named set of sentences drawn for hand labeling.
+CREATE TABLE IF NOT EXISTS eval_samples (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    run_id      BIGINT NOT NULL REFERENCES runs(id),
+    seed        INTEGER NOT NULL,              -- same seed, same draw
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The sample is stratified: health-word sentences are oversampled so there
+-- are enough real claims to measure sensitivity. population is how many
+-- distinct sentences the stratum held, so results can be weighted back to
+-- the whole run (weight = population / items drawn). It lives here, not on
+-- each item, because it depends on (sample, stratum), not on the item.
+CREATE TABLE IF NOT EXISTS eval_strata (
+    sample_id   BIGINT NOT NULL REFERENCES eval_samples(id) ON DELETE CASCADE,
+    stratum     TEXT NOT NULL,
+    rule        TEXT NOT NULL,                 -- how membership was decided
+    population  INTEGER NOT NULL CHECK (population > 0),
+    PRIMARY KEY (sample_id, stratum)
+);
+
+-- One sentence in a sample. item is the number the labeler sees.
+CREATE TABLE IF NOT EXISTS eval_items (
+    sample_id   BIGINT NOT NULL,
+    item        INTEGER NOT NULL CHECK (item > 0),
+    segment_id  BIGINT NOT NULL REFERENCES segments(id),
+    stratum     TEXT NOT NULL,
+    PRIMARY KEY (sample_id, item),
+    UNIQUE (sample_id, segment_id),
+    FOREIGN KEY (sample_id, stratum) REFERENCES eval_strata(sample_id, stratum) ON DELETE CASCADE
+);
+
+-- A person's answer to the same three questions the classifier gets.
+-- Keyed by sentence, not sample: a label is a fact about the sentence,
+-- reusable by any later sample. catalog_claim_id NULL on a health claim
+-- means "other" (a real claim the catalog doesn't have).
+CREATE TABLE IF NOT EXISTS gold_labels (
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    segment_id        BIGINT NOT NULL REFERENCES segments(id),
+    labeler           TEXT NOT NULL,
+    is_health_claim   BOOLEAN NOT NULL,
+    catalog_claim_id  BIGINT REFERENCES catalog_claims(id),
+    stance            TEXT CHECK (stance IN ('endorses', 'questions', 'rebuts', 'reports', 'unclear')),
+    notes             TEXT,
+    labeled_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (segment_id, labeler),
+    -- a non-claim has no claim or stance; a claim always has a stance
+    CHECK (is_health_claim OR (catalog_claim_id IS NULL AND stance IS NULL)),
+    CHECK (NOT is_health_claim OR stance IS NOT NULL)
+);

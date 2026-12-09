@@ -12,6 +12,8 @@ __pycache__/
 .pytest_cache/
 
 # Generated output
+# Labeling sheets quote real posts; labels live in the database.
+eval/
 reports/*
 !reports/.gitkeep
 
