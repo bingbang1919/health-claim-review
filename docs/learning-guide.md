@@ -83,6 +83,9 @@ point and resume without duplicates or double charges.
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
+| `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
+| `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
+| `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
 | `segment.py` | Splits authored posts into sentences, storing exact character positions so every quote can be verified. The splitter is pure; `segment_run` stores the results. | Offsets, provenance, deterministic rules. |
 | `sampling.py` | Splits a date range into equal time slices and shares posts evenly across them. Pure functions: no database, no network. | Stratified sampling. |
 | `volume.py` | Measures daily post volume for candidate search terms using the cheap counting endpoint, stores each result, and prints a comparison. | Measure before you spend; keep the evidence for your choices. |
@@ -468,6 +471,28 @@ on every row), so if they change again, old and new segments can be told apart.
 `ADD COLUMN IF NOT EXISTS` exists, but `ADD CONSTRAINT IF NOT EXISTS` doesn't. The
 schema uses a `DO $$ ... $$` block that checks the system catalog (`pg_constraint`)
 first, so applying the schema stays safe to repeat.
+
+### 3.40 Store raw answers, decide later
+**Where:** `classify/run.py`, the `classifications` table.
+Each sentence gets three questions, and every answer is stored as given: the answer,
+its probability, the model and its version, and the raw response. The list of catalog
+claims offered is stored too, so an old answer stays interpretable if the catalog
+changes. Thresholds and "needs review" rules come later, in code (step 6). Changing a
+threshold then means rerunning a query, not paying to classify again. Clinical
+parallel: the lab stores the measured value; the reference range that flags it as
+abnormal is applied separately and can be revised.
+
+### 3.41 Guardrails between demo and real data
+- Demo runs match only synthetic catalog claims, and live runs only real ones, so a
+  made-up claim can never show up in a report about a real person.
+- The demo classifier refuses to run on live runs.
+- Reposts are never classified, because they aren't the account's words.
+
+### 3.42 Why context matters (a failure worth keeping)
+The demo classifier judges each sentence alone. In a post that says "People keep
+repeating that vaccines cause autism. Large studies... have not found one," it labels
+the first sentence *endorses*, but the author is rebutting the claim. That's why Jev
+gets the whole post as context, and why step 5 measures accuracy instead of assuming it.
 
 ---
 

@@ -447,6 +447,62 @@ def insert_segments(conn, post_id: int, segments, segmenter: str) -> None:
 
 
 # ---------------------------------------------------------------------
+# Classifications (answers to the three questions, per sentence)
+# ---------------------------------------------------------------------
+
+def catalog_options(conn, synthetic: bool) -> list[dict]:
+    """The claims a classifier may choose from, in a fixed order.
+
+    Demo runs use only synthetic claims and live runs only real ones, so
+    made-up demo claims can never appear in a report about real people.
+    """
+    return conn.execute(
+        """
+        SELECT slug, label, description FROM catalog_claims
+        WHERE is_synthetic = %s ORDER BY slug
+        """,
+        (synthetic,),
+    ).fetchall()
+
+
+def segments_to_classify(conn, run_id: int, model: str) -> list[dict]:
+    """Sentences of a run's authored posts not yet classified by this model."""
+    return conn.execute(
+        """
+        SELECT DISTINCT s.id AS segment_id, s.text AS sentence, p.text AS post_text,
+               s.post_id, s.position
+        FROM account_collections ac
+        JOIN sampled_posts sp ON sp.account_collection_id = ac.id
+        JOIN posts p          ON p.id = sp.post_id
+        JOIN segments s       ON s.post_id = p.id
+        WHERE ac.run_id = %(run_id)s
+          AND NOT EXISTS (SELECT 1 FROM classifications c
+                          WHERE c.run_id = %(run_id)s AND c.segment_id = s.id
+                            AND c.model = %(model)s)
+        ORDER BY s.post_id, s.position
+        """,
+        {"run_id": run_id, "model": model},
+    ).fetchall()
+
+
+def insert_classifications(conn, run_id: int, segment_id: int, model: str,
+                           model_version: str | None, answers: dict) -> None:
+    """Store one sentence's answers together: all questions, or none."""
+    with conn.transaction():
+        for question, answer in answers.items():
+            conn.execute(
+                """
+                INSERT INTO classifications (run_id, segment_id, question, answer,
+                                             probability, confidence, model,
+                                             model_version, raw)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (run_id, segment_id, question, answer.answer, answer.probability,
+                 answer.confidence, model, model_version, Jsonb(answer.raw)),
+            )
+
+
+# ---------------------------------------------------------------------
 # Reference material (catalog claims and sources)
 # ---------------------------------------------------------------------
 

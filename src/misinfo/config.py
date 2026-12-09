@@ -201,6 +201,11 @@ def database_url() -> str:
     return _env("DATABASE_URL", "Copy .env.example to .env first.")
 
 
+def typesafe_api_key() -> str:
+    """The TypeSafe API key for Jev. Never printed, logged, or stored in the database."""
+    return _env("TYPESAFE_API_KEY", "Add your TypeSafe API key to .env as TYPESAFE_API_KEY.")
+
+
 def x_bearer_token() -> str:
     """The X API bearer token. Never printed, logged, or stored in the database."""
     return _env("X_BEARER_TOKEN", "Add your X API bearer token to .env.")

@@ -13,6 +13,7 @@ modules. No pipeline logic lives here.
     misinfo show RUN_ID               print the posts a run found and collected
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
     misinfo segment RUN_ID            split a run's authored posts into sentences (free)
+    misinfo classify RUN_ID           answer the three questions for every sentence
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ from misinfo.pipeline import check_discovery_reusable, resume_run, start_run
 from misinfo.platforms import get_platform
 from misinfo.references import load_references
 from misinfo.segment import segment_run
+from misinfo.classify import get_classifier
+from misinfo.classify.run import classify_run
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
@@ -111,6 +114,11 @@ def main(argv: list[str] | None = None) -> None:
     segment = commands.add_parser("segment", help="split a run's authored posts into sentences")
     segment.add_argument("run_id", type=int)
 
+    classify = commands.add_parser("classify", help="classify every sentence of a run")
+    classify.add_argument("run_id", type=int)
+    classify.add_argument("--classifier", choices=["demo", "jev"],
+                          help="default: demo for demo runs, jev for live runs")
+
     args = parser.parse_args(argv)
 
     try:
@@ -119,6 +127,9 @@ def main(argv: list[str] | None = None) -> None:
                 db.apply_schema(conn)
                 load_references(conn)
                 run_id = start_run(conn, RunConfig.from_file(DEMO_CONFIG))
+                print()
+                segment_run(conn, run_id)
+                classify_run(conn, run_id, get_classifier("demo"))
                 print_run_stats(conn, run_id)
             elif args.command == "init-db":
                 db.apply_schema(conn)
@@ -153,6 +164,17 @@ def main(argv: list[str] | None = None) -> None:
             elif args.command == "segment":
                 db.apply_schema(conn)
                 segment_run(conn, args.run_id)
+            elif args.command == "classify":
+                run = db.get_run(conn, args.run_id)
+                if run is None:
+                    sys.exit(f"Run {args.run_id} does not exist.")
+                name = args.classifier or ("demo" if run["mode"] == "demo" else "jev")
+                try:
+                    classifier = get_classifier(name)
+                except ValueError:
+                    sys.exit(f"The {name} classifier isn't available yet.")
+                db.apply_schema(conn)
+                classify_run(conn, args.run_id, classifier)
             elif args.command == "count-terms":
                 terms = load_terms_file(args.terms)
                 if confirm_spend(volume_worst_case(terms), args.yes):

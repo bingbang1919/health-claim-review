@@ -215,3 +215,49 @@ def print_run_stats(conn, run_id: int) -> None:
         (run_id,),
     ):
         print(f"  {row['post_type']}: {ratio(row['n'], collected)}")
+
+    _print_classification_stats(conn, run_id)
+
+
+def _print_classification_stats(conn, run_id: int) -> None:
+    """Raw answer counts per classifier model. These are the classifier's
+    answers as given, before any threshold or review rule is applied."""
+    models = conn.execute(
+        "SELECT DISTINCT model FROM classifications WHERE run_id = %s ORDER BY model",
+        (run_id,),
+    ).fetchall()
+    for m in models:
+        model = m["model"]
+        counts = conn.execute(
+            """
+            SELECT question, answer, COUNT(*) AS n
+            FROM classifications WHERE run_id = %s AND model = %s
+            GROUP BY question, answer
+            """,
+            (run_id, model),
+        ).fetchall()
+        by_question: dict[str, dict[str, int]] = {}
+        for row in counts:
+            by_question.setdefault(row["question"], {})[row["answer"]] = row["n"]
+        sentences = sum(by_question.get("is_health_claim", {}).values())
+
+        print(f"\nClassifier answers ({model}; raw, before review rules):")
+        print(f"  Sentences classified: {sentences}")
+        print(f"  Health claim: {ratio(by_question.get('is_health_claim', {}).get('yes', 0), sentences)}")
+        # Claim and stance only mean something for sentences that ARE claims.
+        for question, title in (("which_claim", "Matched claim"), ("stance", "Stance")):
+            rows = conn.execute(
+                """
+                SELECT c.answer, COUNT(*) AS n
+                FROM classifications c
+                JOIN classifications h ON h.run_id = c.run_id AND h.segment_id = c.segment_id
+                                      AND h.model = c.model AND h.question = 'is_health_claim'
+                WHERE c.run_id = %s AND c.model = %s AND c.question = %s AND h.answer = 'yes'
+                GROUP BY c.answer ORDER BY n DESC, c.answer
+                """,
+                (run_id, model, question),
+            ).fetchall()
+            claims = sum(r["n"] for r in rows)
+            print(f"  {title} (health-claim sentences only):")
+            for r in rows:
+                print(f"    {r['answer']}: {ratio(r['n'], claims)}")
