@@ -20,8 +20,14 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-08 | | Step 4: cost preview and confirmation for `run` and `resume` (`estimate.py`, `--yes`; default No; refuses with no terminal; cancelling creates no run). Verified the main run config is refused without spending ($0.505 total before and after). Preview showed slicing raised the main run's worst case to $12.04 (vs. $9.61 unsliced); likely cost is still about $8.40. |
 
+| 2026-12-08 | | Main run (run 10): 338 discovery posts, 205 accounts (126 under 1,000 followers), 20 collected, 600 posts (485 authored), $7.805 recorded; project total $8.31. Step 6: `db/quality_checks.sql` and `docs/dataset.md`. Found collection recency bias (half the samples cover about 2 days or less), low health relevance (33% of authored posts by keyword; 8 of 20 accounts have 2 or fewer), and selection rewarding repeated posts. |
+
+| 2026-12-08 | | Fixes from the quality check: topic collection mode (`collection_mode: "topic"`, `topic_keywords`, `collection_slices`; own posts matching topic terms via `from:<id> (...) -is:retweet`, 4 slices, no user reads), ranking by distinct discovered posts (`normalized_text()` SQL function), and `--reuse-discovery` (migration 2: `runs.discovery_source_run_id`). On run 10's discovery the new ranking drops old ranks 3, 8 and 13 (repeated texts). `configs/topic_run.json`: worst case $4.00, cap $5. 84 tests. |
+
 ## Decisions and why
 
+- **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
+- **Rank by distinct posts:** stops repeated identical posts from pushing an account up the selection.
 - **Main run budget cap $12.50 (raised from $10):** the cost preview showed a worst case of $12.04 once discovery was split into 4 time slices. A cap above the worst case means the run can't be stopped by its own budget; the likely cost is still about $8.40. The X account's own spend limit must be at least $12.50 before the run.
 - **Reposts are kept but labeled "shared, not authored":** claims are attributed to an account only from its own words; reposts are reported separately as what it amplifies. Collection still includes reposts (rather than excluding them) because sharing behavior is part of an account's profile, and the authored-share statistic shows when an account's sample is thin.
 - **PostgreSQL over MongoDB/Firebase:** the data is highly relational (runs, many-to-many discoveries, claims linked to references), and SQL is the standard in healthcare and research data.
@@ -34,7 +40,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
 2. [x] X adapter: hashtag discovery and timelines
-3. [ ] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run, dataset notes
+3. [ ] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
 4. [ ] Sentence splitting + Jev classification
 5. [ ] Real claim catalog and reference passages
 6. [ ] Reports and full statistics

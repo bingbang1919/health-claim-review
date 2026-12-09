@@ -60,6 +60,23 @@ CREATE INDEX IF NOT EXISTS usage_log_run_idx ON usage_log (run_id);
 -- gone does nothing.
 ALTER TABLE usage_log ALTER COLUMN run_id DROP NOT NULL;
 
+-- Migration 2 (milestone 3): a run can reuse another run's discovery
+-- instead of paying for the same searches again. This records where its
+-- discoveries came from. ADD COLUMN IF NOT EXISTS is safe to repeat.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS
+    discovery_source_run_id BIGINT REFERENCES runs(id);
+
+-- Post text reduced to what a reader sees as "the same post": links
+-- removed (X gives every copy a new t.co link), case and spacing ignored.
+-- Used to count DISTINCT posts, so an account that publishes one text
+-- 15 times counts once. IMMUTABLE: same input, same output, always.
+CREATE OR REPLACE FUNCTION normalized_text(t TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT lower(btrim(regexp_replace(
+               regexp_replace(t, 'https?://\S+', '', 'g'),
+               '\s+', ' ', 'g')))
+$$;
+
 CREATE OR REPLACE VIEW run_spending AS
 SELECT r.id AS run_id,
        r.budget_cap_usd,

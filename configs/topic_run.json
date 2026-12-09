@@ -1,0 +1,22 @@
+{
+  "mode": "live",
+  "platform": "x",
+  "search_terms": ["#vaccines", "#vaccineinjury", "#cancercure", "#detox", "#cleanse", "#fluoride"],
+  "language": "en",
+  "start_date": "2026-11-08",
+  "end_date": "2026-12-07",
+  "max_discovery_posts_per_term": 60,
+  "discovery_slices": 4,
+  "max_accounts": 20,
+  "max_posts_per_account": 30,
+  "min_followers": 1000,
+  "collection_mode": "topic",
+  "topic_keywords": [
+    "vaccine", "vaccines", "vaccinated", "vaccination", "vax", "unvaccinated", "mRNA", "jab",
+    "cancer", "chemo", "chemotherapy", "tumor", "tumors",
+    "detox", "cleanse", "parasite", "parasites", "ivermectin", "fenbendazole",
+    "fluoride", "fluoridation"
+  ],
+  "collection_slices": 4,
+  "budget_cap_usd": 5.00
+}

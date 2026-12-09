@@ -34,6 +34,8 @@ def print_run_stats(conn, run_id: int) -> None:
 
     print(f"\n=== Run {run_id} statistics ===")
     print(f"Mode: {run['mode']}   Status: {run['status']}")
+    if run.get("discovery_source_run_id"):
+        print(f"Discovery: reused from run {run['discovery_source_run_id']} (not searched again)")
     print(f"Spent: ${run['spent_usd']:.4f} of ${run['budget_cap_usd']:.2f} cap{simulated}")
     if run["error"]:
         print(f"Stop reason: {run['error']}")
@@ -141,6 +143,13 @@ def print_run_stats(conn, run_id: int) -> None:
               f"(max_accounts = {config['max_accounts']})")
     print(f"Collections completed: {ratio(completed, selected)}")
     print(f"Collections failed: {ratio(failed, selected)}")
+    mode = config.get("collection_mode", "timeline")
+    if mode == "topic":
+        terms = len(config["search_terms"]) + len(config.get("topic_keywords", []))
+        print(f"Collection mode: topic (own posts mentioning up to {terms} topic terms, "
+              f"{config.get('collection_slices', 1)} time slice(s) per account)")
+    else:
+        print("Collection mode: timeline (most recent posts, reposts included)")
     print("Posts collected per account:")
     for r in rows:
         line = (f"  {r['selection_rank']}. @{r['username']}: {r['collected']} of "

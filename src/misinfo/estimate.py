@@ -20,7 +20,7 @@ from typing import Callable
 
 from misinfo import db
 from misinfo.config import RunConfig
-from misinfo.platforms.base import FETCH_ACCOUNT, SEARCH, Platform
+from misinfo.platforms.base import FETCH_ACCOUNT, SEARCH, SEARCH_ACCOUNT, Platform
 from misinfo.sampling import date_slices, split_evenly
 
 
@@ -59,10 +59,18 @@ def estimate(config: RunConfig, platform: Platform,
     accounts_known = pending_collections is not None
     if not accounts_known:
         pending_collections = [config.max_posts_per_account] * config.max_accounts
-    collection = sum((platform.worst_case_cost(FETCH_ACCOUNT, n) for n in pending_collections),
+    collection = sum((_collection_worst_case(config, platform, n) for n in pending_collections),
                      Decimal("0"))
 
     return CostEstimate(searches, discovery, len(pending_collections), collection, accounts_known)
+
+
+def _collection_worst_case(config: RunConfig, platform: Platform, posts: int) -> Decimal:
+    """Worst case for collecting one account (all slices, in topic mode)."""
+    if config.collection_mode == "topic":
+        shares = split_evenly(posts, config.collection_slices)
+        return sum((platform.worst_case_cost(SEARCH_ACCOUNT, n) for n in shares), Decimal("0"))
+    return platform.worst_case_cost(FETCH_ACCOUNT, posts)
 
 
 def estimate_remaining(conn, run_id: int, config: RunConfig, platform: Platform) -> CostEstimate:

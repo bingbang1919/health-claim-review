@@ -134,7 +134,11 @@ def _show_collections(conn, run_id: int, account: str | None) -> None:
     ).fetchall()
 
     print("\n" + "-" * WIDTH)
-    print("COLLECTED ACCOUNTS (each selected account's recent posts, including reposts)")
+    mode = conn.execute("SELECT config->>'collection_mode' AS m FROM runs WHERE id = %s",
+                        (run_id,)).fetchone()["m"] or "timeline"
+    what = ("own posts about the topic, spread over the window" if mode == "topic"
+            else "most recent posts, including reposts")
+    print(f"COLLECTED ACCOUNTS (each selected account's {what})")
     print("-" * WIDTH)
     if not collections:
         print("\nNo matching collected accounts"

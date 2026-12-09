@@ -71,7 +71,10 @@ def select_accounts(conn, run_id: int, config: RunConfig) -> None:
               f"{config.min_followers:,} followers (or count unknown)")
     for rank, row in enumerate(ranked, start=1):
         followers = f"{row['follower_count']:,}" if row["follower_count"] is not None else "?"
-        print(f"  {rank}. @{row['username']} ({row['term_count']} terms, "
-              f"{row['post_count']} discovered posts, {followers} followers)")
+        repeats = row["post_count"] - row["distinct_post_count"]
+        posts = f"{row['distinct_post_count']} distinct discovered posts" + (
+            f" (+{repeats} repeats)" if repeats else "")
+        print(f"  {rank}. @{row['username']} ({row['term_count']} terms, {posts}, "
+              f"{followers} followers)")
     if not ranked:
         print("  no accounts met the selection rules; nothing to collect")

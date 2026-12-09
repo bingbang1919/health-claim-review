@@ -11,15 +11,42 @@ from decimal import Decimal
 from misinfo import db
 from misinfo.budget import Budget, BudgetExceeded
 from misinfo.collection import collect
-from misinfo.config import RunConfig
+from misinfo.config import ConfigError, RunConfig
 from misinfo.discovery import discover, select_accounts
 from misinfo.platforms import get_platform
 from misinfo.platforms.base import PlatformFatalError
 
 
-def start_run(conn, config: RunConfig) -> int:
+# Settings that decide WHAT discovery finds. A run may reuse another
+# run's discovery only if all of these match; otherwise the copied
+# discoveries wouldn't be what this run's config says it searched for.
+DISCOVERY_SETTINGS = ("mode", "platform", "search_terms", "start_date", "end_date",
+                      "language", "max_discovery_posts_per_term", "discovery_slices")
+
+
+def check_discovery_reusable(conn, source_run_id: int, config: RunConfig) -> None:
+    """Raise ConfigError unless `config` can reuse that run's discovery."""
+    source = db.get_run(conn, source_run_id)
+    if source is None:
+        raise ConfigError(f"run {source_run_id} does not exist")
+    if source["discovery_completed_at"] is None:
+        raise ConfigError(f"run {source_run_id} never finished discovery")
+    theirs = RunConfig.from_dict(source["config"]).to_dict()
+    ours = config.to_dict()
+    different = [key for key in DISCOVERY_SETTINGS if theirs[key] != ours[key]]
+    if different:
+        raise ConfigError(f"cannot reuse run {source_run_id}'s discovery: these settings "
+                          f"differ: {', '.join(different)}")
+
+
+def start_run(conn, config: RunConfig, reuse_discovery_from: int | None = None) -> int:
+    if reuse_discovery_from is not None:
+        check_discovery_reusable(conn, reuse_discovery_from, config)
     run_id = db.create_run(conn, config)
     print(f"Run {run_id} started ({config.mode} mode, platform '{config.platform}')")
+    if reuse_discovery_from is not None:
+        copied = db.copy_discoveries(conn, reuse_discovery_from, run_id)
+        print(f"Reused {copied} discoveries from run {reuse_discovery_from} (no cost)")
     _execute(conn, run_id, config)
     return run_id
 

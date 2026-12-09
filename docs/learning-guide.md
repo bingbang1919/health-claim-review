@@ -53,7 +53,9 @@ point and resume without duplicates or double charges.
 
 | File | Purpose |
 |---|---|
-| `db/schema.sql` | The whole data model: 16 tables and 1 view, with comments explaining each choice. Read it top to bottom once. |
+| `db/schema.sql` | The whole data model: tables and views, with comments explaining each choice. Read it top to bottom once. |
+| `db/quality_checks.sql` | Read-only checks for one run (cost, coverage per term, repeat posting, time span and relevance of each sample). Run with `psql -v run_id=N`. |
+| `docs/dataset.md` | "About the dataset": how run 10 was collected, its numbers, and its known problems and biases. |
 
 ### Synthetic fixtures (`fixtures/`)
 
@@ -386,6 +388,60 @@ case from $9.61 to $12.04. A search can overshoot its limit by up to one page mi
 instead of 1. The likely cost barely changed, but the guaranteed bound did. Every
 design choice has a cost somewhere; good tools make it visible before you pay it.
 
+### 3.33 Look at the data before trusting it
+**Where:** `db/quality_checks.sql`, `docs/dataset.md`.
+Run 10 "succeeded": 20 of 20 collections, no errors, under budget. The quality
+checks still found that the data doesn't fully answer the question it was collected for:
+- **Recency bias moved, it didn't disappear.** Discovery was stratified, but
+  collection took each account's 30 newest posts, which for half the accounts covers
+  about 2 days or less. Fixing a bias in one step doesn't fix it in the next.
+- **Ranking rules get gamed by behavior.** Ranking by number of discovery posts let an
+  account that posted one text 15 times reach 3rd place.
+- **Relevance:** a keyword check matched only 33% of authored posts, and 8 of 20
+  accounts had 2 or fewer health-related posts.
+
+Every one of these was invisible in the "success" summary. Clinical parallel: a lab
+result can be accurate and still come from the wrong sample. Checking the specimen is
+part of the test. Writing down limitations (a "datasheet" for the dataset) is
+standard practice in research and ML, and examiners and employers look for it.
+
+**Also notice:** the checks report selection ranks instead of usernames, so results
+can go in a public repo without naming people.
+
+### 3.34 Sample what you're studying (topic-targeted collection)
+**Where:** `collection.py` (`_collect_topic`), `search_account_posts` in the platforms,
+`build_account_query` in `x.py`.
+Run 10's timeline sample answered "what did this account post most recently?", but
+the reports need "what does this account say about these health topics?" Topic mode
+searches each account's own posts for the topic terms
+(`from:<id> (#vaccines OR vaccine OR ...) -is:retweet`) across 4 time slices.
+- **The trade-off:** a topic sample can't tell you what share of an account's posting
+  is about health, because off-topic posts are never fetched. Say so in the writeup.
+- **Details that matter:** `from:` uses the numeric account ID, since usernames can
+  change. The parentheses make the AND/OR grouping explicit. Leaving out the author
+  expansion means X bills no user reads.
+**Research parallel:** a targeted chart review (pulling only the notes that mention
+a condition) vs. reading the last 30 notes in the chart.
+
+### 3.35 Count what's distinct (ranking fix)
+**Where:** `normalized_text()` in `schema.sql`, `rank_discovered_accounts` in `db.py`.
+Ranking by discovered posts let one account publish one text 15 times and reach
+3rd place. `normalized_text` strips links, case, and spacing so copies count once.
+Rerun on run 10's discovery, the new ranking drops the three accounts whose
+discoveries were repeats and promotes three others.
+**SQL concept:** a user-defined function marked `IMMUTABLE` (same input, same output),
+so it can be used anywhere an expression can, and even indexed.
+
+### 3.36 Reuse paid work, keep provenance
+**Where:** `copy_discoveries` in `db.py`, `check_discovery_reusable` in `pipeline.py`,
+the `discovery_source_run_id` column (migration 2 in `schema.sql`).
+A new run can copy an earlier run's discoveries instead of searching again. Two
+safeguards:
+1. **Only when it's honest:** every setting that decides what discovery finds must
+   match, or the copied rows wouldn't match the new run's config.
+2. **Provenance:** copied rows keep their original `discovered_at`, and the run
+   records its source, so nothing looks newly searched when it wasn't.
+
 ---
 
 ## 4. Queries to try
@@ -452,5 +508,4 @@ Ways to describe milestone 1 in an interview or presentation:
 
 ## 6. Coming next
 
-- **Milestone 3:** a first small live run, checking real data against expectations (field names, post types, missing data, actual vs. estimated cost).
 - **Milestone 4:** `segment.py` and `classify/`. New concepts: character offsets for traceable quotes, storing model outputs with their version and confidence.

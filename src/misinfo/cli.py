@@ -22,7 +22,7 @@ from decimal import Decimal
 from misinfo import db
 from misinfo.config import PROJECT_ROOT, ConfigError, RunConfig
 from misinfo.estimate import estimate, estimate_remaining, print_preview
-from misinfo.pipeline import resume_run, start_run
+from misinfo.pipeline import check_discovery_reusable, resume_run, start_run
 from misinfo.platforms import get_platform
 from misinfo.references import load_references
 from misinfo.show import show_run
@@ -47,10 +47,14 @@ def confirm_spend(worst_case: Decimal, assume_yes: bool) -> bool:
     return input("Continue? [y/N] ").strip().lower() in ("y", "yes")
 
 
-def preview_new_run(config: RunConfig, assume_yes: bool) -> bool:
+def preview_new_run(config: RunConfig, assume_yes: bool, reusing_discovery: bool = False) -> bool:
     """Cost preview before a new run; asks for confirmation in live mode."""
     platform = get_platform(config.platform, language=config.language)
-    most = print_preview(estimate(config, platform), config.budget_cap_usd,
+    if reusing_discovery:
+        est = estimate(config, platform, slice_done=lambda term, start, end: True)
+    else:
+        est = estimate(config, platform)
+    most = print_preview(est, config.budget_cap_usd,
                          Decimal("0"), live=config.mode == "live")
     return config.mode != "live" or confirm_spend(most, assume_yes)
 
@@ -82,6 +86,8 @@ def main(argv: list[str] | None = None) -> None:
     run = commands.add_parser("run", help="start a new run")
     run.add_argument("--config", default=str(DEMO_CONFIG), help="run config JSON file")
     run.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    run.add_argument("--reuse-discovery", type=int, metavar="RUN_ID",
+                     help="copy this earlier run's discovery instead of searching again")
 
     resume = commands.add_parser("resume", help="continue an unfinished run")
     resume.add_argument("run_id", type=int)
@@ -121,11 +127,13 @@ def main(argv: list[str] | None = None) -> None:
                 load_references(conn)
             elif args.command == "run":
                 config = RunConfig.from_file(args.config)
-                if not preview_new_run(config, args.yes):
+                db.apply_schema(conn)
+                if args.reuse_discovery is not None:
+                    check_discovery_reusable(conn, args.reuse_discovery, config)
+                if not preview_new_run(config, args.yes, args.reuse_discovery is not None):
                     print("Cancelled. Nothing was spent and no run was created.")
                     return
-                db.apply_schema(conn)
-                run_id = start_run(conn, config)
+                run_id = start_run(conn, config, reuse_discovery_from=args.reuse_discovery)
                 print_run_stats(conn, run_id)
             elif args.command == "resume":
                 if not preview_resume(conn, args.run_id, args.budget_cap, args.yes):

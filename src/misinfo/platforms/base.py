@@ -17,6 +17,7 @@ POST_TYPES = ("original", "repost", "quote", "reply", "unknown")
 
 SEARCH = "search_posts"
 FETCH_ACCOUNT = "fetch_account_posts"
+SEARCH_ACCOUNT = "search_account_posts"   # one account's posts matching topic terms
 
 
 class PlatformError(Exception):
@@ -101,7 +102,7 @@ class Platform(ABC):
     service: str                    # label used in usage_log.service
     price_per_post_read: Decimal
     price_per_user_read: Decimal
-    min_page_size: dict[str, int] = {SEARCH: 1, FETCH_ACCOUNT: 1}
+    min_page_size: dict[str, int] = {SEARCH: 1, FETCH_ACCOUNT: 1, SEARCH_ACCOUNT: 1}
 
     @abstractmethod
     def search_posts(self, term: str, start: date, end: date,
@@ -112,6 +113,14 @@ class Platform(ABC):
     def fetch_account_posts(self, account: PlatformAccount, start: date, end: date,
                             max_results: int) -> FetchResult:
         """An account's own posts in the date range, newest first."""
+
+    # --- Optional: topic search within one account (collection_mode "topic") ---
+
+    def search_account_posts(self, account: PlatformAccount, terms: list[str],
+                             start: date, end: date, max_results: int) -> FetchResult:
+        """The account's own posts (no reposts) matching ANY of the terms,
+        newest first. The author is already known, so no user reads."""
+        raise NotImplementedError(f"{self.name} cannot search within an account")
 
     # --- Optional: post counts (used to choose search terms) ---
 

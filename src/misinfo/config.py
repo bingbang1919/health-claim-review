@@ -31,6 +31,11 @@ HARD_LIMITS = {
 }
 HARD_BUDGET_CAP_USD = Decimal("50")
 
+# How posts are sampled from each selected account (see collection.py):
+#   timeline: its most recent posts in the window, reposts included
+#   topic:    its own posts in the window that mention a topic term
+COLLECTION_MODES = ("timeline", "topic")
+
 
 class ConfigError(ValueError):
     """Raised when a run configuration is invalid."""
@@ -50,6 +55,9 @@ class RunConfig:
     language: str | None = None     # e.g. 'en'; None = any language
     min_followers: int = 0          # accounts below this are discovered but never selected
     discovery_slices: int = 1       # split the date range into this many equal time slices
+    collection_mode: str = "timeline"   # one of COLLECTION_MODES
+    topic_keywords: tuple[str, ...] = ()  # topic mode: searched along with search_terms
+    collection_slices: int = 1      # topic mode: time slices per account, like discovery_slices
 
     def __post_init__(self) -> None:
         # Validate everything up front, so a bad config fails BEFORE any
@@ -99,6 +107,35 @@ class RunConfig:
             raise ConfigError("discovery_slices is larger than max_discovery_posts_per_term, "
                               "so some slices would get no posts")
 
+        if self.collection_mode not in COLLECTION_MODES:
+            raise ConfigError(f"collection_mode must be one of {COLLECTION_MODES}, "
+                              f"got {self.collection_mode!r}")
+        if any(not k.strip() for k in self.topic_keywords):
+            raise ConfigError("topic_keywords contains a blank term")
+        if self.topic_keywords and self.collection_mode != "topic":
+            raise ConfigError("topic_keywords only applies when collection_mode is 'topic'")
+        if not isinstance(self.collection_slices, int) or self.collection_slices < 1:
+            raise ConfigError("collection_slices must be a whole number, 1 or more")
+        if self.collection_slices > 1 and self.collection_mode != "topic":
+            raise ConfigError("collection_slices only applies when collection_mode is 'topic'")
+        if self.collection_slices > days:
+            raise ConfigError(f"collection_slices ({self.collection_slices}) is more than "
+                              f"the {days} days in the date range")
+        if self.collection_slices > self.max_posts_per_account:
+            raise ConfigError("collection_slices is larger than max_posts_per_account, "
+                              "so some slices would get no posts")
+
+    @property
+    def topic_terms(self) -> list[str]:
+        """What topic collection searches for: the search terms plus the
+        extra keywords, without repeats, in order."""
+        seen, terms = set(), []
+        for term in (*self.search_terms, *self.topic_keywords):
+            if term.lower() not in seen:
+                seen.add(term.lower())
+                terms.append(term)
+        return terms
+
     @classmethod
     def from_dict(cls, data: dict) -> RunConfig:
         try:
@@ -118,6 +155,9 @@ class RunConfig:
                 # this setting existed still load, meaning "no minimum".
                 min_followers=data.get("min_followers", 0),
                 discovery_slices=data.get("discovery_slices", 1),
+                collection_mode=data.get("collection_mode", "timeline"),
+                topic_keywords=tuple(k.strip() for k in data.get("topic_keywords", ())),
+                collection_slices=data.get("collection_slices", 1),
             )
         except KeyError as missing:
             raise ConfigError(f"config is missing the setting {missing}") from None
@@ -142,6 +182,9 @@ class RunConfig:
             "language": self.language,
             "min_followers": self.min_followers,
             "discovery_slices": self.discovery_slices,
+            "collection_mode": self.collection_mode,
+            "topic_keywords": list(self.topic_keywords),
+            "collection_slices": self.collection_slices,
         }
 
 

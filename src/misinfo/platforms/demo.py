@@ -49,6 +49,18 @@ class DemoPlatform(Platform):
         authors = {p.author.platform_account_id for p in posts}
         return FetchResult(posts, post_reads=len(posts), user_reads=len(authors))
 
+    def search_account_posts(self, account, terms, start, end, max_results):
+        if account.platform_account_id in self._failing_ids:
+            raise PlatformError(
+                f"Simulated failure: could not search posts for @{account.username}")
+        matches = [p for p in self._posts
+                   if p.author.platform_account_id == account.platform_account_id
+                   and p.post_type != "repost"
+                   and _in_range(p.posted_at, start, end)
+                   and any(_matches(p.text, term) for term in terms)]
+        posts = _newest_first(matches)[:max_results]
+        return FetchResult(posts, post_reads=len(posts), user_reads=0)
+
     def fetch_account_posts(self, account, start, end, max_results):
         if account.platform_account_id in self._failing_ids:
             raise PlatformError(

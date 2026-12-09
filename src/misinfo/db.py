@@ -86,6 +86,34 @@ def set_budget_cap(conn, run_id: int, cap: Decimal) -> None:
     conn.execute("UPDATE runs SET budget_cap_usd = %s WHERE id = %s", (cap, run_id))
 
 
+def copy_discoveries(conn, source_run_id: int, target_run_id: int) -> int:
+    """Give a new run the same discoveries as an earlier run, at no cost.
+
+    The rows keep their original discovered_at, and the new run records
+    where they came from (runs.discovery_source_run_id), so provenance is
+    preserved: nothing looks newly searched when it wasn't.
+    """
+    with conn.transaction():
+        copied = conn.execute(
+            """
+            INSERT INTO discoveries (run_id, search_term, post_id, discovered_at)
+            SELECT %s, search_term, post_id, discovered_at
+            FROM discoveries WHERE run_id = %s
+            ON CONFLICT (run_id, search_term, post_id) DO NOTHING
+            """,
+            (target_run_id, source_run_id),
+        ).rowcount
+        conn.execute(
+            """
+            UPDATE runs
+            SET discovery_source_run_id = %s, discovery_completed_at = now()
+            WHERE id = %s
+            """,
+            (source_run_id, target_run_id),
+        )
+    return copied
+
+
 def mark_discovery_completed(conn, run_id: int) -> None:
     conn.execute("UPDATE runs SET discovery_completed_at = now() WHERE id = %s", (run_id,))
 
@@ -238,9 +266,14 @@ def rank_discovered_accounts(conn, run_id: int, limit: int,
     not true, so the WHERE clause drops them without extra code.)
 
     Eligible accounts found through MORE search terms rank first, then
-    those with more discovered posts, then more followers. The final
-    tie-breaker (the platform ID) makes the order fully deterministic:
-    the same data always gives the same selection.
+    those with more DISTINCT discovered posts, then more followers. The
+    final tie-breaker (the platform ID) makes the order fully
+    deterministic: the same data always gives the same selection.
+
+    Distinct, not total: run 10 showed an account reaching 3rd place by
+    publishing one text 15 times. normalized_text() (schema.sql) makes
+    copies that differ only by link or spacing count once. A post with
+    no text counts as distinct (its ID stands in for the text).
     """
     return conn.execute(
         """
@@ -248,14 +281,16 @@ def rank_discovered_accounts(conn, run_id: int, limit: int,
                a.username,
                a.follower_count,
                COUNT(DISTINCT d.search_term) AS term_count,
-               COUNT(DISTINCT d.post_id)     AS post_count
+               COUNT(DISTINCT d.post_id)     AS post_count,
+               COUNT(DISTINCT COALESCE(normalized_text(p.text), p.platform_post_id))
+                                             AS distinct_post_count
         FROM discoveries d
         JOIN posts p    ON p.id = d.post_id
         JOIN accounts a ON a.id = p.account_id
         WHERE d.run_id = %(run_id)s
           AND (%(min_followers)s = 0 OR a.follower_count >= %(min_followers)s)
         GROUP BY a.id, a.username, a.follower_count, a.platform_account_id
-        ORDER BY term_count DESC, post_count DESC,
+        ORDER BY term_count DESC, distinct_post_count DESC,
                  a.follower_count DESC NULLS LAST, a.platform_account_id
         LIMIT %(limit)s
         """,
@@ -333,6 +368,31 @@ def add_sampled_post(conn, collection_id: int, post_id: int) -> None:
         """,
         (collection_id, post_id),
     )
+
+
+def count_sampled_posts(conn, collection_id: int) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM sampled_posts WHERE account_collection_id = %s",
+        (collection_id,),
+    ).fetchone()
+    return row["n"]
+
+
+def has_sampled_posts_between(conn, collection_id: int, start, end) -> bool:
+    """Does this account collection already have posts from this date slice?
+    (Topic collection resumes slice by slice, like discovery.)"""
+    row = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM sampled_posts sp JOIN posts p ON p.id = sp.post_id
+            WHERE sp.account_collection_id = %s
+              AND (p.posted_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s
+        ) AS found
+        """,
+        (collection_id, start, end),
+    ).fetchone()
+    return row["found"]
 
 
 def finish_collection(conn, collection_id: int, status: str, error: str | None = None) -> None:

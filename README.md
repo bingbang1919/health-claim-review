@@ -76,6 +76,14 @@ Live runs use the official X API with pay-per-use credits.
      selected. Accounts with an unknown follower count are skipped when a minimum
      is set. This focuses runs on public-facing accounts with real reach, rather
      than private individuals who used a hashtag once.
+   - `collection_mode` (optional, default `"timeline"`) sets how posts are sampled
+     from each selected account. `"timeline"` takes its most recent posts, reposts
+     included. `"topic"` searches for the account's own posts that mention any
+     search term or `topic_keywords` entry, spread over `collection_slices` equal
+     time slices. Topic mode samples what the reports are about, across the whole
+     window; see `configs/topic_run.json` and `docs/dataset.md` for why.
+   - Accounts are ranked by number of terms that found them, then *distinct*
+     discovered posts (copies of one text count once), then followers.
 3. Run it: `misinfo run --config configs/x_small.json`. Before any API call, it
    prints a worst-case cost preview (discovery and collection separately, the
    budget cap, and the most the run can spend) and asks `Continue? [y/N]`.
@@ -84,8 +92,16 @@ Live runs use the official X API with pay-per-use credits.
    question.
 
 Discovery searches exclude reposts (`-is:retweet`) so accounts are found by what
-they wrote. Reposts are still collected from each selected account's timeline and
-labeled `repost`.
+they wrote. In timeline mode reposts are still collected from each selected
+account's timeline and labeled `repost`; topic mode leaves them out.
+
+To try different selection or collection settings without paying for discovery
+again, reuse an earlier run's discovery. The settings that decide what discovery
+finds (terms, dates, language, limits, slices) must match:
+
+```bash
+misinfo run --config configs/topic_run.json --reuse-discovery 10
+```
 
 Costs: $0.005 per post read and $0.010 per user read. X bills each item at most
 once per UTC day, so recorded costs are upper bounds. `configs/x_small.json` costs
@@ -113,7 +129,7 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo init-db` | Create any missing tables (safe to repeat) |
 | `misinfo reset-db --yes` | **Delete all data** and recreate empty tables |
 | `misinfo load-references` | Load the claim catalog and reference passages |
-| `misinfo run --config FILE [--yes]` | Preview the cost, confirm, and start a new run |
+| `misinfo run --config FILE [--reuse-discovery RUN_ID] [--yes]` | Preview the cost, confirm, and start a new run (optionally reusing an earlier run's discovery at no cost) |
 | `misinfo resume RUN_ID [--budget-cap N] [--yes]` | Preview the remaining cost, confirm, and continue a stopped run or retry failed accounts |
 | `misinfo stats RUN_ID` | Print statistics for a run |
 | `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |

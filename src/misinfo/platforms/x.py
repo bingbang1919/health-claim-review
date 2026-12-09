@@ -27,7 +27,7 @@ from decimal import Decimal
 
 import requests
 
-from misinfo.platforms.base import (FETCH_ACCOUNT, SEARCH, CountResult, FetchResult, Platform,
+from misinfo.platforms.base import (FETCH_ACCOUNT, SEARCH, SEARCH_ACCOUNT, CountResult, FetchResult, Platform,
                                    PlatformAccount, PlatformError, PlatformFatalError,
                                    PlatformPost)
 
@@ -67,7 +67,7 @@ class XPlatform(Platform):
     service = "x"
     price_per_post_read = Decimal("0.005")
     price_per_user_read = Decimal("0.010")
-    min_page_size = {SEARCH: 10, FETCH_ACCOUNT: 5}
+    min_page_size = {SEARCH: 10, FETCH_ACCOUNT: 5, SEARCH_ACCOUNT: 10}
 
     def __init__(self, bearer_token: str, language: str | None = None,
                  session: requests.Session | None = None,
@@ -131,6 +131,31 @@ class XPlatform(Platform):
             path, TIMELINE, params, max_results, token_param="pagination_token")
         posts = [to_post(t, account) for t in tweets]
         return FetchResult(posts, post_reads, user_reads=0)
+
+    def search_account_posts(self, account: PlatformAccount, terms: list[str],
+                             start: date, end: date, max_results: int) -> FetchResult:
+        """Search one account's posts for topic terms (see build_account_query).
+
+        Uses the same search endpoints as discovery, but without the author
+        expansion: we already know the author, so X returns (and bills) no
+        user objects.
+        """
+        window = self._time_window(start, end)
+        if window is None:
+            return FetchResult([], 0, 0)
+        start_time, end_time = window
+        endpoint = RECENT_SEARCH if self._recent_ok(start_time) else ARCHIVE_SEARCH
+
+        params = {
+            "query": build_account_query(account.platform_account_id, terms, self.language),
+            "start_time": _iso(start_time),
+            "end_time": _iso(end_time),
+            "sort_order": "recency",
+            "tweet.fields": TWEET_FIELDS,
+        }
+        tweets, _users, post_reads, _ = self._paginate(
+            endpoint, endpoint, params, max_results, token_param="next_token")
+        return FetchResult([to_post(t, account) for t in tweets], post_reads, user_reads=0)
 
     def count_posts(self, term: str, start: date, end: date) -> CountResult:
         query = build_query(term, self.language)   # same query discovery would send
@@ -321,6 +346,32 @@ def build_query(term: str, language: str | None) -> str:
     query = " ".join(parts)
     if len(query) > MAX_QUERY_LENGTH:
         raise PlatformFatalError(f"search query is longer than {MAX_QUERY_LENGTH} characters")
+    return query
+
+
+def build_account_query(account_id: str, terms: list[str], language: str | None) -> str:
+    """Query for one account's posts about the topic:
+
+        from:12345 (#vaccines OR vaccine OR "seed oil") -is:retweet lang:en
+
+    from: takes the numeric account ID, which never changes (usernames can).
+    The parentheses matter: X now applies OR before AND, and explicit
+    grouping makes the meaning clear either way. -is:retweet keeps only the
+    account's own words, matching the authored/shared rule.
+    """
+    quoted = []
+    for term in terms:
+        term = term.strip()
+        if " " in term and not term.startswith('"'):
+            term = f'"{term}"'
+        quoted.append(term)
+    parts = [f"from:{account_id}", f"({' OR '.join(quoted)})", "-is:retweet"]
+    if language:
+        parts.append(f"lang:{language}")
+    query = " ".join(parts)
+    if len(query) > MAX_QUERY_LENGTH:
+        raise PlatformFatalError(f"account search query is {len(query)} characters; "
+                                 f"the limit is {MAX_QUERY_LENGTH}. Use fewer topic terms.")
     return query
 
 
