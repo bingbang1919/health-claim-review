@@ -32,6 +32,8 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-09 | | Step 3: Jev adapter (`classify/jev.py`): one request per sentence with all three questions and the post as context, pinned `jev-1.14.0`, retries on 429/529/5xx, fatal on 401–403/422, cost from `usage.input_tokens` at $0.042 per million. `classify` now previews the worst case and asks before paid calls. A 401 turned out to be the key and group ID swapped in `.env` (diagnosed by shape, fixed without printing). Smoke test on 20 real sentences (not stored): $0.00096, 1.8 s; stance errors on messy text and borderline claims noted for step 5. 119 tests. |
 
+| 2026-12-09 | | Step 4: drafted the real claim catalog (`catalog/claims.json`, 29 claims: 12 vaccines, 7 cancer, 3 detox, 4 fluoride, 3 general) from the claims recurring in run 15. Descriptions say what is claimed, never whether it is true. New `misinfo load-catalog`: validates the file, refuses a slug already used by a demo claim, deletes removed claims only if nothing uses them. 29 options make each Jev request about 2,100 tokens, so classifying run 15 is about $0.09. Review sheet in `docs/claim-catalog.md`, pending medical review. 126 tests. |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
@@ -49,7 +51,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
 2. [x] X adapter: hashtag discovery and timelines
 3. [x] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
-4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog, accuracy check, Jev classification
+4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (drafted, in review), accuracy check, Jev classification
 5. [ ] Real claim catalog and reference passages
 6. [ ] Reports and full statistics
 7. [ ] Stretch: embeddings to find claims missing from the catalog

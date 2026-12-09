@@ -79,7 +79,9 @@ point and resume without duplicates or double charges.
 | `discovery.py` | Searches each term, stores posts/accounts/discoveries, then ranks and selects accounts. | Deterministic selection: same data, same accounts. |
 | `collection.py` | Samples posts from each selected account; records failures per account. | One bad account doesn't stop the run. |
 | `pipeline.py` | Runs the steps in order and records the run's final status; handles resume. | Each step skips work that's already done. |
-| `references.py` | Loads the catalog and reference passages from JSON. | Keyed by slug, so reloading updates rather than duplicates. |
+| `references.py` | Loads the demo catalog and reference passages, and the real catalog (`load_catalog`) with validation. | Keyed by slug, so reloading updates rather than duplicates. |
+| `catalog/claims.json` | The real claim catalog: 29 claims across vaccines, cancer, detox, fluoride, and general. | A curated vocabulary, like a coding system. |
+| `docs/claim-catalog.md` | Review sheet for the catalog, grouped by topic, with what to check. | Expert review of a codebook. |
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
@@ -520,6 +522,32 @@ and showed failure modes to measure in step 5:
   0.56 for "health claim", right at the line.
 - **Stance is only meaningful for claims:** for non-claims Jev still picks a stance,
   so stance must be ignored when the sentence isn't a health claim.
+
+### 3.46 The claim catalog is a codebook
+Jev only matches sentences to claims it is given, so the catalog decides what the
+pipeline can see. It was drafted bottom-up from claims that actually recur in run 15,
+not from a textbook list of myths. Design rules:
+- **Describe, don't judge.** Each description starts "Claims that..." and says what is
+  asserted. Truth is judged later from cited references. A test enforces this wording.
+- **One best match.** Jev picks a single option, so overlapping claims split votes.
+  The review sheet lists pairs that may overlap.
+- **"Other" is a signal.** Sentences that match nothing come back as `other` and get
+  flagged, which shows where the catalog has gaps.
+
+Clinical parallel: ICD codes. A diagnosis that has no code goes unreported, and two
+codes that overlap give inconsistent statistics.
+
+### 3.47 Guarding a reload
+`misinfo load-catalog` can be rerun after every edit. Two safeguards:
+- **A slug can't switch kind.** `ON CONFLICT (slug) DO UPDATE ... WHERE
+  catalog_claims.is_synthetic = EXCLUDED.is_synthetic` updates nothing when a real
+  claim reuses a demo slug, so no row comes back and the loader raises. Without
+  the WHERE, a real claim would silently overwrite a demo one.
+- **Retire, don't break.** A claim removed from the file is deleted only if nothing
+  uses it yet. If answers, mentions, or references point at it, it is kept and
+  reported, because deleting it would orphan those records.
+
+Validation runs first and the writes run in one transaction, so a bad file changes nothing.
 
 ---
 

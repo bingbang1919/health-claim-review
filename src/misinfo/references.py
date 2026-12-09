@@ -6,12 +6,18 @@ loading again updates rows instead of duplicating them.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from misinfo import db
 from misinfo.config import PROJECT_ROOT
 
 DEMO_CATALOG = PROJECT_ROOT / "fixtures" / "claim_catalog.json"
+REAL_CATALOG = PROJECT_ROOT / "catalog" / "claims.json"
+TOPICS = {"vaccines", "cancer", "detox", "fluoride", "general",
+          # topics used by the synthetic demo catalog
+          "nutrition", "supplements", "food safety", "dermatology"}
+SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 DEMO_REFERENCES = PROJECT_ROOT / "fixtures" / "references.json"
 
 
@@ -41,3 +47,39 @@ def load_references(conn, catalog_path: Path = DEMO_CATALOG,
 
     print(f"Loaded {len(catalog['claims'])} catalog claims, "
           f"{len(references['documents'])} documents, {passage_count} passages")
+
+
+def validate_catalog(claims: list[dict]) -> None:
+    """Catch catalog mistakes before anything is written."""
+    seen = set()
+    for claim in claims:
+        slug = claim.get("slug", "")
+        if not SLUG.match(slug):
+            raise ValueError(f"bad slug {slug!r}: use lowercase words joined by hyphens")
+        if slug in seen:
+            raise ValueError(f"duplicate slug {slug!r}")
+        seen.add(slug)
+        for field in ("label", "description", "topic"):
+            if not (claim.get(field) or "").strip():
+                raise ValueError(f"claim {slug!r} has no {field}")
+        if claim["topic"] not in TOPICS:
+            raise ValueError(f"claim {slug!r} has unknown topic {claim['topic']!r}")
+
+
+def load_catalog(conn, path: Path = REAL_CATALOG) -> None:
+    """Load the REAL claim catalog (live runs). Safe to rerun after edits:
+    wording updates in place, removed claims are retired if unused."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    claims = data["claims"]
+    validate_catalog(claims)
+    with conn.transaction():
+        for claim in claims:
+            db.upsert_catalog_claim(conn, claim, is_synthetic=False)
+        deleted, kept = db.retire_catalog_claims(conn, {c["slug"] for c in claims},
+                                                 is_synthetic=False)
+    print(f"Loaded {len(claims)} real catalog claims (version {data.get('version', '?')})")
+    if deleted:
+        print(f"  removed {len(deleted)} claims no longer in the file: {', '.join(deleted)}")
+    if kept:
+        print(f"  kept {len(kept)} claims no longer in the file because answers already "
+              f"use them: {', '.join(kept)}")

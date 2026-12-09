@@ -129,7 +129,8 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo demo` | Set up and run the synthetic demo end to end |
 | `misinfo init-db` | Create any missing tables (safe to repeat) |
 | `misinfo reset-db --yes` | **Delete all data** and recreate empty tables |
-| `misinfo load-references` | Load the claim catalog and reference passages |
+| `misinfo load-references` | Load the synthetic demo catalog and reference passages |
+| `misinfo load-catalog [--file PATH]` | Load the real claim catalog (`catalog/claims.json`) used for live runs; safe to rerun after edits |
 | `misinfo run --config FILE [--reuse-discovery RUN_ID] [--yes]` | Preview the cost, confirm, and start a new run (optionally reusing an earlier run's discovery at no cost) |
 | `misinfo resume RUN_ID [--budget-cap N] [--yes]` | Preview the remaining cost, confirm, and continue a stopped run or retry failed accounts |
 | `misinfo segment RUN_ID` | Split a run's authored posts into sentences with exact positions (free; safe to repeat) |

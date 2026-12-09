@@ -507,6 +507,9 @@ def insert_classifications(conn, run_id: int, segment_id: int, model: str,
 # ---------------------------------------------------------------------
 
 def upsert_catalog_claim(conn, claim: dict, is_synthetic: bool) -> int:
+    """Insert a claim or update its wording. A slug can never switch between
+    synthetic and real: the WHERE makes such a conflict update nothing, so
+    no row comes back and we raise instead of silently relabeling."""
     row = conn.execute(
         """
         INSERT INTO catalog_claims (slug, label, description, topic, is_synthetic)
@@ -514,13 +517,42 @@ def upsert_catalog_claim(conn, claim: dict, is_synthetic: bool) -> int:
         ON CONFLICT (slug) DO UPDATE SET
             label = EXCLUDED.label,
             description = EXCLUDED.description,
-            topic = EXCLUDED.topic,
-            is_synthetic = EXCLUDED.is_synthetic
+            topic = EXCLUDED.topic
+        WHERE catalog_claims.is_synthetic = EXCLUDED.is_synthetic
         RETURNING id
         """,
         (claim["slug"], claim["label"], claim.get("description"), claim["topic"], is_synthetic),
     ).fetchone()
+    if row is None:
+        kind = "synthetic" if not is_synthetic else "real"
+        raise ValueError(f"slug {claim['slug']!r} is already used by a {kind} claim")
     return row["id"]
+
+
+def retire_catalog_claims(conn, keep_slugs: set[str], is_synthetic: bool) -> tuple[list, list]:
+    """Remove claims of this kind that are no longer in the catalog file.
+
+    A claim nothing points at yet is deleted. A claim that classifications,
+    mentions, or references already use is kept (deleting it would break
+    those records) and reported, so the curator can decide.
+    """
+    rows = conn.execute(
+        """
+        SELECT c.id, c.slug,
+               EXISTS (SELECT 1 FROM claim_mentions m WHERE m.catalog_claim_id = c.id)
+            OR EXISTS (SELECT 1 FROM claim_references r WHERE r.catalog_claim_id = c.id)
+            OR EXISTS (SELECT 1 FROM classifications k
+                       WHERE k.question = 'which_claim' AND k.answer = c.slug) AS in_use
+        FROM catalog_claims c
+        WHERE c.is_synthetic = %s AND NOT (c.slug = ANY(%s))
+        """,
+        (is_synthetic, list(keep_slugs)),
+    ).fetchall()
+    deleted = [r["slug"] for r in rows if not r["in_use"]]
+    kept = [r["slug"] for r in rows if r["in_use"]]
+    if deleted:
+        conn.execute("DELETE FROM catalog_claims WHERE slug = ANY(%s)", (deleted,))
+    return deleted, kept
 
 
 def upsert_reference_document(conn, doc: dict, is_synthetic: bool) -> int:

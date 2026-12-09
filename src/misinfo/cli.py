@@ -7,6 +7,7 @@ modules. No pipeline logic lives here.
     misinfo init-db                   create tables (safe to repeat)
     misinfo reset-db --yes            delete ALL data and recreate tables
     misinfo load-references           load claim catalog + reference passages
+    misinfo load-catalog              load the real claim catalog (catalog/claims.json)
     misinfo run --config FILE         preview the cost, confirm, start a new run
     misinfo resume RUN_ID             preview the cost, confirm, continue a run
     misinfo stats RUN_ID              print run statistics
@@ -26,7 +27,7 @@ from misinfo.config import PROJECT_ROOT, ConfigError, RunConfig
 from misinfo.estimate import estimate, estimate_remaining, print_preview
 from misinfo.pipeline import check_discovery_reusable, resume_run, start_run
 from misinfo.platforms import get_platform
-from misinfo.references import load_references
+from misinfo.references import REAL_CATALOG, load_catalog, load_references
 from misinfo.segment import segment_run
 from misinfo.classify import get_classifier
 from misinfo.classify.run import classify_run
@@ -89,6 +90,8 @@ def main(argv: list[str] | None = None) -> None:
     reset = commands.add_parser("reset-db", help="DELETE ALL DATA and recreate tables")
     reset.add_argument("--yes", action="store_true", help="confirm deleting everything")
     commands.add_parser("load-references", help="load the demo catalog and references")
+    load_cat = commands.add_parser("load-catalog", help="load the real claim catalog")
+    load_cat.add_argument("--file", default=str(REAL_CATALOG), help="catalog JSON file")
 
     run = commands.add_parser("run", help="start a new run")
     run.add_argument("--config", default=str(DEMO_CONFIG), help="run config JSON file")
@@ -144,6 +147,12 @@ def main(argv: list[str] | None = None) -> None:
                 print("All data deleted; empty schema recreated.")
             elif args.command == "load-references":
                 load_references(conn)
+            elif args.command == "load-catalog":
+                db.apply_schema(conn)
+                try:
+                    load_catalog(conn, args.file)
+                except ValueError as error:
+                    sys.exit(f"Catalog not loaded: {error}")
             elif args.command == "run":
                 config = RunConfig.from_file(args.config)
                 db.apply_schema(conn)

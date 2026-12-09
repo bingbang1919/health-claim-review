@@ -1,0 +1,180 @@
+{
+  "_notice": "Real claim catalog for live runs. DRAFT drafted 2026-12-09 from the claims that recur in run 15; pending medical review. Descriptions say what a claim asserts, never whether it is true: that judgment comes from cited references (milestone 5) and the reviewing professional.",
+  "version": "2026-12-09-draft",
+  "claims": [
+    {
+      "slug": "vaccines-autism-link",
+      "label": "Vaccines cause autism",
+      "topic": "vaccines",
+      "description": "Claims that vaccines or their ingredients (for example MMR, aluminium adjuvants, or the childhood schedule) cause autism, including claims that unvaccinated groups have no autism or that health agencies hid the link."
+    },
+    {
+      "slug": "vaccines-cause-mass-death-injury",
+      "label": "Vaccines cause widespread deaths or serious injuries",
+      "topic": "vaccines",
+      "description": "Claims that vaccines kill or seriously injure large numbers of people, often citing raw VAERS or MedAlerts report counts, sudden deaths after vaccination, or vaccines causing more deaths than the disease."
+    },
+    {
+      "slug": "vaccines-are-bioweapons",
+      "label": "Vaccines are bioweapons or a deliberate plan to harm",
+      "topic": "vaccines",
+      "description": "Claims that vaccines (often COVID-19 mRNA vaccines) are bioweapons, poison, or part of a planned pandemic, depopulation, or secret sterilization program."
+    },
+    {
+      "slug": "vaccine-ingredients-toxic",
+      "label": "Vaccine ingredients are toxic",
+      "topic": "vaccines",
+      "description": "Claims that ingredients or components of vaccines, such as aluminium adjuvants, formaldehyde, animal or primate cells, or other chemicals, are toxic or poison the body."
+    },
+    {
+      "slug": "vaccines-cause-cancer",
+      "label": "Vaccines cause cancer",
+      "topic": "vaccines",
+      "description": "Claims that vaccines cause cancer, for example through SV40 DNA, mRNA, or spike protein, or that cancer began or rose because of vaccination."
+    },
+    {
+      "slug": "covid-mrna-vaccines-experimental",
+      "label": "COVID-19 mRNA vaccines are experimental and unsafe",
+      "topic": "vaccines",
+      "description": "Claims that COVID-19 mRNA vaccines were not properly tested, are an experiment on the public, or damage the body through mechanisms such as myocarditis, blood clotting, or spike protein."
+    },
+    {
+      "slug": "vaccines-ineffective",
+      "label": "Vaccines don't work or cause the diseases they target",
+      "topic": "vaccines",
+      "description": "Claims that vaccines do not prevent disease, that diseases like measles declined for other reasons, that herd immunity does not exist, or that vaccines cause or spread the diseases they are meant to prevent."
+    },
+    {
+      "slug": "vaccines-more-harm-than-good",
+      "label": "Vaccines do more harm than good",
+      "topic": "vaccines",
+      "description": "Claims that, overall, vaccines cause more harm than they prevent, that their risks outweigh their benefits, or that people are better off not taking them at all."
+    },
+    {
+      "slug": "unvaccinated-are-healthier",
+      "label": "Unvaccinated children are healthier",
+      "topic": "vaccines",
+      "description": "Claims that unvaccinated children or communities (for example the Amish) are healthier, with less chronic disease, than vaccinated ones."
+    },
+    {
+      "slug": "natural-infection-better",
+      "label": "Natural infection is better than vaccination",
+      "topic": "vaccines",
+      "description": "Claims that catching a disease such as measles naturally is better or safer than vaccination, for example giving lifelong immunity or protection against other diseases."
+    },
+    {
+      "slug": "childhood-schedule-unsafe",
+      "label": "Childhood vaccines or the schedule are unsafe",
+      "topic": "vaccines",
+      "description": "Claims that childhood vaccines (for example hepatitis B at birth, HPV, DTaP, or combination shots) or the overall schedule are unsafe, untested, or too much for children."
+    },
+    {
+      "slug": "vaccine-harms-covered-up",
+      "label": "Authorities hide vaccine injuries and deaths",
+      "topic": "vaccines",
+      "description": "Claims that health agencies, doctors, journals, or drug companies hide, misclassify, or ignore vaccine injuries and deaths."
+    },
+    {
+      "slug": "antiparasitics-cure-cancer",
+      "label": "Ivermectin, fenbendazole, or mebendazole cures cancer",
+      "topic": "cancer",
+      "description": "Claims that antiparasitic drugs such as ivermectin, fenbendazole (Panacur), or mebendazole cure or shrink cancer, alone or in protocols, often with testimonials or dosing instructions."
+    },
+    {
+      "slug": "herbs-cure-cancer",
+      "label": "Herbal or natural remedies cure cancer",
+      "topic": "cancer",
+      "description": "Claims that plants or natural products, such as dandelion, soursop or paw paw, moringa, guyabano, or black seed, cure cancer or kill cancer cells in people."
+    },
+    {
+      "slug": "black-salve-removes-cancer",
+      "label": "Black salve removes skin cancer",
+      "topic": "cancer",
+      "description": "Claims that black salve or other caustic skin pastes remove or dissolve skin cancer, moles, or warts."
+    },
+    {
+      "slug": "faith-alone-cures-cancer",
+      "label": "Prayer or faith alone cures cancer",
+      "topic": "cancer",
+      "description": "Claims that prayer, faith, or a religious practice cures cancer or other diseases, so that medical treatment is unnecessary."
+    },
+    {
+      "slug": "parasites-cause-cancer",
+      "label": "Parasites cause cancer",
+      "topic": "cancer",
+      "description": "Claims that parasites are a main cause of cancer, often linked to treating cancer with antiparasitic drugs or parasite cleanses."
+    },
+    {
+      "slug": "cancer-cure-suppressed",
+      "label": "A cancer cure is being hidden",
+      "topic": "cancer",
+      "description": "Claims that a cure for cancer exists but is suppressed or hidden by doctors, drug companies, or governments."
+    },
+    {
+      "slug": "chemotherapy-is-poison",
+      "label": "Chemotherapy is poison and should be avoided",
+      "topic": "cancer",
+      "description": "Claims that chemotherapy or other standard cancer treatment is poison, does more harm than good, or should be replaced with alternatives."
+    },
+    {
+      "slug": "detox-cleanses-remove-toxins",
+      "label": "Detox and cleanse products remove toxins",
+      "topic": "detox",
+      "description": "Claims that detox teas, cleanses, binders, or liver, kidney, or lymph cleanse supplements remove toxins the body cannot clear on its own."
+    },
+    {
+      "slug": "parasite-cleanse-needed",
+      "label": "People need herbal parasite cleanses",
+      "topic": "detox",
+      "description": "Claims that many people have hidden parasites that herbal cleanses (for example wormwood, black walnut, or clove) should remove."
+    },
+    {
+      "slug": "detox-vaccine-spike-or-metals",
+      "label": "Supplements can detox spike protein or vaccine metals",
+      "topic": "detox",
+      "description": "Claims that supplements or plants (for example nattokinase, chlorella, spirulina, or coriander) remove vaccine spike protein, aluminium, or heavy metals, or reverse vaccine damage."
+    },
+    {
+      "slug": "natural-remedies-replace-medicine",
+      "label": "Natural remedies should replace medical care",
+      "topic": "general",
+      "description": "Claims that plants, supplements, or natural remedies heal organs or diseases and should be used instead of doctors or prescribed medicine."
+    },
+    {
+      "slug": "conventional-medicine-harmful",
+      "label": "Conventional medicine does more harm than good",
+      "topic": "general",
+      "description": "Claims that prescription drugs or mainstream medicine are toxic, cause more illness than they treat, or that doctors and drug companies create disease to profit from it."
+    },
+    {
+      "slug": "fluoride-is-toxic",
+      "label": "Fluoride is toxic",
+      "topic": "fluoride",
+      "description": "Claims that fluoride in drinking water or toothpaste is a poison, an industrial waste product, or damages cells and health."
+    },
+    {
+      "slug": "fluoride-lowers-iq",
+      "label": "Fluoride lowers IQ",
+      "topic": "fluoride",
+      "description": "Claims that fluoride exposure lowers children's IQ or harms brain development."
+    },
+    {
+      "slug": "fluoride-blocks-iodine",
+      "label": "Fluoride displaces iodine and harms the thyroid",
+      "topic": "fluoride",
+      "description": "Claims that fluoride competes with or displaces iodine in the body, causing iodine deficiency or thyroid problems."
+    },
+    {
+      "slug": "chemicals-used-to-control-population",
+      "label": "Fluoride and other chemicals are used to control people",
+      "topic": "fluoride",
+      "description": "Claims that fluoride, atrazine, soy, or other substances are deliberately added to water or food to pacify, feminize, or control the population."
+    },
+    {
+      "slug": "ivermectin-hcq-treat-covid",
+      "label": "Ivermectin or hydroxychloroquine treats COVID-19",
+      "topic": "general",
+      "description": "Claims that ivermectin or hydroxychloroquine is an effective treatment for COVID-19 and was withheld from the public."
+    }
+  ]
+}
