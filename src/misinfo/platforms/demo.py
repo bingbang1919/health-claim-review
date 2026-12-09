@@ -40,8 +40,11 @@ class DemoPlatform(Platform):
     # --- Platform interface ---
 
     def search_posts(self, term, start, end, max_results):
+        # Reposts are excluded, like X's search query (-is:retweet): a
+        # discovery should be something the account wrote, not passed along.
         matches = [p for p in self._posts
-                   if _in_range(p.posted_at, start, end) and _matches(p.text, term)]
+                   if p.post_type != "repost"
+                   and _in_range(p.posted_at, start, end) and _matches(p.text, term)]
         posts = _newest_first(matches)[:max_results]
         authors = {p.author.platform_account_id for p in posts}
         return FetchResult(posts, post_reads=len(posts), user_reads=len(authors))

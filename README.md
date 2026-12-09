@@ -76,7 +76,12 @@ Live runs use the official X API with pay-per-use credits.
      selected. Accounts with an unknown follower count are skipped when a minimum
      is set. This focuses runs on public-facing accounts with real reach, rather
      than private individuals who used a hashtag once.
-3. Run it: `misinfo run --config configs/x_small.json`
+3. Run it: `misinfo run --config configs/x_small.json`. Before any API call, it
+   prints a worst-case cost preview (discovery and collection separately, the
+   budget cap, and the most the run can spend) and asks `Continue? [y/N]`.
+   Anything but `y` cancels without spending or creating a run. `misinfo resume`
+   does the same for the work a run still has left. In scripts, `--yes` skips the
+   question.
 
 Discovery searches exclude reposts (`-is:retweet`) so accounts are found by what
 they wrote. Reposts are still collected from each selected account's timeline and
@@ -108,8 +113,8 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo init-db` | Create any missing tables (safe to repeat) |
 | `misinfo reset-db --yes` | **Delete all data** and recreate empty tables |
 | `misinfo load-references` | Load the claim catalog and reference passages |
-| `misinfo run --config FILE` | Start a new run from a config file |
-| `misinfo resume RUN_ID [--budget-cap N]` | Continue a stopped run or retry failed accounts |
+| `misinfo run --config FILE [--yes]` | Preview the cost, confirm, and start a new run |
+| `misinfo resume RUN_ID [--budget-cap N] [--yes]` | Preview the remaining cost, confirm, and continue a stopped run or retry failed accounts |
 | `misinfo stats RUN_ID` | Print statistics for a run |
 | `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |
 | `misinfo count-terms --terms FILE [--yes]` | Measure daily post volume for candidate search terms |
@@ -125,6 +130,10 @@ This prints, for a run, the posts each search term found and every post collecte
 from each selected account, with dates, post types, and links. Long output can be
 paged with `misinfo show 1 | less` (press `q` to quit), or narrowed to one account
 with `--account USERNAME`.
+
+Reposts are marked **SHARED, not authored**, with the original author when X shows
+it. A repost's text is someone else's words (and X cuts it off at about 140
+characters), so it is never used as evidence of what the account itself claims.
 
 ## Look at the data directly
 

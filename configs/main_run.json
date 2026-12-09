@@ -10,5 +10,5 @@
   "max_accounts": 20,
   "max_posts_per_account": 30,
   "min_followers": 1000,
-  "budget_cap_usd": 10.00
+  "budget_cap_usd": 12.50
 }

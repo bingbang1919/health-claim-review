@@ -176,6 +176,24 @@ CREATE TABLE IF NOT EXISTS account_collections (
 
 -- WHICH posts were sampled for an account in a run. A post can be
 -- sampled in many runs, and a run samples many posts: many-to-many.
+-- Whose words is a post? The one place that decides it, so the pipeline,
+-- stats, and (later) classification and reports can never disagree.
+--   authored: original posts, replies, and quotes (a quote's text is the
+--             account's own comment; the quoted post is not in it)
+--   shared:   reposts; the text is someone else's, passed along unchanged
+--   unknown:  the platform didn't say
+-- Derived from post_type rather than stored, so it can't go out of date.
+-- Claims are attributed to an account only from its authored posts;
+-- shared posts show what it amplifies, a different (weaker) signal.
+CREATE OR REPLACE VIEW post_authorship AS
+SELECT p.id AS post_id,
+       CASE p.post_type
+           WHEN 'repost'  THEN 'shared'
+           WHEN 'unknown' THEN 'unknown'
+           ELSE 'authored'
+       END AS authorship
+FROM posts p;
+
 CREATE TABLE IF NOT EXISTS sampled_posts (
     account_collection_id  BIGINT NOT NULL REFERENCES account_collections(id),
     post_id                BIGINT NOT NULL REFERENCES posts(id),

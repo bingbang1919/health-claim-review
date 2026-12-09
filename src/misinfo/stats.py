@@ -108,11 +108,13 @@ def print_run_stats(conn, run_id: int) -> None:
         """
         SELECT ac.selection_rank, a.username, ac.status, ac.posts_requested, ac.error,
                COUNT(sp.post_id) AS collected,
-               COUNT(sp.post_id) FILTER (WHERE p.text IS NULL) AS missing_text
+               COUNT(sp.post_id) FILTER (WHERE p.text IS NULL) AS missing_text,
+               COUNT(sp.post_id) FILTER (WHERE pa.authorship = 'authored') AS authored
         FROM account_collections ac
         JOIN accounts a ON a.id = ac.account_id
         LEFT JOIN sampled_posts sp ON sp.account_collection_id = ac.id
         LEFT JOIN posts p ON p.id = sp.post_id
+        LEFT JOIN post_authorship pa ON pa.post_id = p.id
         WHERE ac.run_id = %s
         GROUP BY ac.id, a.username
         ORDER BY ac.selection_rank
@@ -141,13 +143,33 @@ def print_run_stats(conn, run_id: int) -> None:
     print(f"Collections failed: {ratio(failed, selected)}")
     print("Posts collected per account:")
     for r in rows:
-        line = f"  {r['selection_rank']}. @{r['username']}: {r['collected']} of {r['posts_requested']} requested"
+        line = (f"  {r['selection_rank']}. @{r['username']}: {r['collected']} of "
+                f"{r['posts_requested']} requested, {r['authored']} authored")
         if r["missing_text"]:
             line += f", {r['missing_text']} without text"
         if r["status"] != "completed":
             line += f"  [{r['status']}{': ' + r['error'] if r['error'] else ''}]"
         print(line)
     print(f"Sampled posts without text: {ratio(missing, collected)}")
+
+    # Authorship: claims are attributed only from authored posts, so an
+    # account that mostly reposts has little of its own text to review.
+    print("Sampled posts by authorship (authored = the account's own words):")
+    for row in conn.execute(
+        """
+        SELECT pa.authorship, COUNT(*) AS n
+        FROM account_collections ac
+        JOIN sampled_posts sp ON sp.account_collection_id = ac.id
+        JOIN post_authorship pa ON pa.post_id = sp.post_id
+        WHERE ac.run_id = %s
+        GROUP BY pa.authorship ORDER BY n DESC, pa.authorship
+        """,
+        (run_id,),
+    ):
+        print(f"  {row['authorship']}: {ratio(row['n'], collected)}")
+    mostly_shared = sum(1 for r in rows if r["collected"] and r["authored"] * 2 < r["collected"])
+    print(f"Accounts where under half the sampled posts are authored: "
+          f"{ratio(mostly_shared, selected)}")
 
     print("Sampled post types:")
     for row in conn.execute(

@@ -80,6 +80,7 @@ point and resume without duplicates or double charges.
 | `references.py` | Loads the catalog and reference passages from JSON. | Keyed by slug, so reloading updates rather than duplicates. |
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
+| `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `sampling.py` | Splits a date range into equal time slices and shares posts evenly across them. Pure functions: no database, no network. | Stratified sampling. |
 | `volume.py` | Measures daily post volume for candidate search terms using the cheap counting endpoint, stores each result, and prints a comparison. | Measure before you spend; keep the evidence for your choices. |
 | `cli.py` | Parses commands and calls the modules. No logic of its own. | Thin entry points are easy to replace (e.g. with Streamlit later). |
@@ -341,6 +342,50 @@ the slices it already paid for. A slice that found nothing is searched again, wh
 free because X bills per result returned. Tested by stopping a run with a tiny budget,
 resuming it, and confirming the total cost matched an uninterrupted run.
 
+### 3.30 Attribution: authored vs. shared
+**Where:** the `post_authorship` view in `schema.sql`; `describe_type` in `show.py`; stats.
+A repost puts someone else's words on an account's timeline. If a report said "this
+account claims X" based on a repost, it would attribute words to the wrong person, a
+provenance error, just as a chart note copied from another clinician isn't the
+current provider's own assessment. So every post is labeled:
+- **authored:** originals, replies, quotes (a quote's text is the account's own comment)
+- **shared:** reposts
+- **unknown:** the platform didn't say
+
+Shared posts still matter, since they show what an account amplifies, but they are a
+weaker signal and are reported separately. In run 2, one account's sample was 7
+reposts out of 10, so only 3 posts were its own words; `stats` now reports how many
+accounts are mostly sharing.
+**Also notice:** "authored" isn't the same as "has content." That account's 3 quotes
+were just a link with no comment. Labels describe *whose* words a post contains, not
+whether there's anything to analyze.
+
+### 3.31 A view as the single definition
+**Where:** `post_authorship`.
+The rule "reposts are shared" lives in one SQL view. `show`, `stats`, and (in
+milestone 4) classification all join to it instead of repeating
+`post_type = 'repost'`. If the rule changes, one place changes. Like `run_spending`,
+it is derived from stored facts (`post_type`) rather than stored itself.
+
+### 3.32 Preview, then confirm (informed consent for spending)
+**Where:** `estimate.py`; `preview_new_run`, `preview_resume`, `confirm_spend` in `cli.py`.
+Before a live run makes any API call, it prints the worst case and asks. The design choices:
+- **Same numbers as the budget.** The preview adds up `Platform.worst_case_cost`, the
+  same function the budget checks before every call, so the preview can't promise
+  something the budget won't enforce.
+- **Two limits, the smaller wins.** The most a run can spend is the smaller of the work's
+  worst case and what's left of the cap.
+- **Safe defaults.** The default answer is No. With no terminal to ask in (a script or
+  a pipe), it refuses unless `--yes` is given. Cancelling creates no run.
+- **Resume-aware.** For `resume`, finished slices and collected accounts are left out,
+  so the preview shows only what remains.
+
+**A finding the preview surfaced:** stratified discovery raised the main run's worst
+case from $9.61 to $12.04. A search can overshoot its limit by up to one page minus one
+(X's smallest page is 10). With 4 slices per term there are 4 chances to overshoot
+instead of 1. The likely cost barely changed, but the guaranteed bound did. Every
+design choice has a cost somewhere; good tools make it visible before you pay it.
+
 ---
 
 ## 4. Queries to try
@@ -373,6 +418,16 @@ ORDER BY c.label;
 
 -- Spending per run (computed, never stored)
 SELECT * FROM run_spending;
+
+-- Authored vs. shared posts per collected account
+SELECT a.username, pa.authorship, COUNT(*) AS posts
+FROM account_collections ac
+JOIN accounts a          ON a.id = ac.account_id
+JOIN sampled_posts sp    ON sp.account_collection_id = ac.id
+JOIN post_authorship pa  ON pa.post_id = sp.post_id
+WHERE ac.run_id = 2
+GROUP BY a.username, pa.authorship
+ORDER BY a.username;
 ```
 
 **Exercises:**

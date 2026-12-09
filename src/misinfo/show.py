@@ -11,6 +11,7 @@ hide text in your terminal.
 """
 from __future__ import annotations
 
+import re
 import textwrap
 import unicodedata
 from datetime import timezone
@@ -35,13 +36,34 @@ def wrap(text: str | None, indent: int) -> str:
                          subsequent_indent=pad)
 
 
+# X writes a repost's text as "RT @original_author: <their text>".
+REPOST_PREFIX = re.compile(r"^RT @([A-Za-z0-9_]+):")
+
+
+def shared_from(text: str | None) -> str | None:
+    """The original author's username in an X repost, if the text shows it."""
+    match = REPOST_PREFIX.match(text or "")
+    return match.group(1) if match else None
+
+
 def describe_type(post: dict) -> str:
+    """One-line label for a post: its type, what it refers to, and whose
+    words it is. `authorship` comes from the post_authorship view."""
     if post["post_type"] == "original":
-        return "original"
-    ref = post["referenced_platform_post_id"]
-    label = {"repost": "repost of", "quote": "quote of", "reply": "reply to"}.get(
-        post["post_type"], post["post_type"])
-    return f"{label} {ref}" if ref else label
+        label = "original"
+    else:
+        ref = post["referenced_platform_post_id"]
+        label = {"repost": "repost of", "quote": "quote of", "reply": "reply to"}.get(
+            post["post_type"], post["post_type"])
+        label = f"{label} {ref}" if ref else label
+
+    if post["authorship"] == "shared":
+        source = shared_from(post.get("text"))
+        by = f"@{source}'s words" if source else "someone else's words"
+        return f"{label}  ·  SHARED, not authored ({by})"
+    if post["authorship"] == "unknown":
+        return f"{label}  ·  authorship unknown"
+    return label
 
 
 def show_run(conn, run_id: int, account: str | None = None) -> None:
@@ -65,9 +87,10 @@ def _show_discoveries(conn, run_id: int) -> None:
     rows = conn.execute(
         """
         SELECT d.search_term, a.username, p.posted_at, p.post_type,
-               p.referenced_platform_post_id, p.text, p.url
+               p.referenced_platform_post_id, p.text, p.url, pa.authorship
         FROM discoveries d
         JOIN posts p    ON p.id = d.post_id
+        JOIN post_authorship pa ON pa.post_id = p.id
         JOIN accounts a ON a.id = p.account_id
         WHERE d.run_id = %s
         ORDER BY d.search_term, p.posted_at DESC
@@ -96,7 +119,11 @@ def _show_collections(conn, run_id: int, account: str | None) -> None:
                a.id AS account_id, a.username, a.display_name, a.follower_count,
                a.profile_url,
                (SELECT COUNT(*) FROM sampled_posts sp
-                WHERE sp.account_collection_id = ac.id) AS collected
+                WHERE sp.account_collection_id = ac.id) AS collected,
+               (SELECT COUNT(*) FROM sampled_posts sp
+                JOIN post_authorship pa ON pa.post_id = sp.post_id
+                WHERE sp.account_collection_id = ac.id
+                  AND pa.authorship = 'authored') AS authored
         FROM account_collections ac
         JOIN accounts a ON a.id = ac.account_id
         WHERE ac.run_id = %s
@@ -107,7 +134,7 @@ def _show_collections(conn, run_id: int, account: str | None) -> None:
     ).fetchall()
 
     print("\n" + "-" * WIDTH)
-    print("COLLECTED ACCOUNTS (each selected account's own posts)")
+    print("COLLECTED ACCOUNTS (each selected account's recent posts, including reposts)")
     print("-" * WIDTH)
     if not collections:
         print("\nNo matching collected accounts"
@@ -121,15 +148,19 @@ def _show_collections(conn, run_id: int, account: str | None) -> None:
               f"  ·  {followers}")
         print(f"    {c['profile_url']}")
         print(f"    Found by: {_found_by(conn, run_id, c['account_id'])}")
-        status = f"{c['collected']} of {c['posts_requested']} requested posts  ·  {c['status']}"
+        status = (f"{c['collected']} of {c['posts_requested']} requested posts "
+                  f"({c['authored']} written by this account)  ·  {c['status']}")
         if c["error"]:
             status += f": {clean_text(c['error'])}"
         print(f"    Collected: {status}")
 
         posts = conn.execute(
             """
-            SELECT p.posted_at, p.post_type, p.referenced_platform_post_id, p.text, p.url
-            FROM sampled_posts sp JOIN posts p ON p.id = sp.post_id
+            SELECT p.posted_at, p.post_type, p.referenced_platform_post_id, p.text, p.url,
+                   pa.authorship
+            FROM sampled_posts sp
+            JOIN posts p ON p.id = sp.post_id
+            JOIN post_authorship pa ON pa.post_id = p.id
             WHERE sp.account_collection_id = %s
             ORDER BY p.posted_at DESC
             """,

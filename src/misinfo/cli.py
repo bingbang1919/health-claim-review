@@ -7,8 +7,8 @@ modules. No pipeline logic lives here.
     misinfo init-db                   create tables (safe to repeat)
     misinfo reset-db --yes            delete ALL data and recreate tables
     misinfo load-references           load claim catalog + reference passages
-    misinfo run --config FILE         start a new run
-    misinfo resume RUN_ID             continue a stopped or failed run
+    misinfo run --config FILE         preview the cost, confirm, start a new run
+    misinfo resume RUN_ID             preview the cost, confirm, continue a run
     misinfo stats RUN_ID              print run statistics
     misinfo show RUN_ID               print the posts a run found and collected
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
@@ -21,7 +21,9 @@ from decimal import Decimal
 
 from misinfo import db
 from misinfo.config import PROJECT_ROOT, ConfigError, RunConfig
+from misinfo.estimate import estimate, estimate_remaining, print_preview
 from misinfo.pipeline import resume_run, start_run
+from misinfo.platforms import get_platform
 from misinfo.references import load_references
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
@@ -45,6 +47,27 @@ def confirm_spend(worst_case: Decimal, assume_yes: bool) -> bool:
     return input("Continue? [y/N] ").strip().lower() in ("y", "yes")
 
 
+def preview_new_run(config: RunConfig, assume_yes: bool) -> bool:
+    """Cost preview before a new run; asks for confirmation in live mode."""
+    platform = get_platform(config.platform, language=config.language)
+    most = print_preview(estimate(config, platform), config.budget_cap_usd,
+                         Decimal("0"), live=config.mode == "live")
+    return config.mode != "live" or confirm_spend(most, assume_yes)
+
+
+def preview_resume(conn, run_id: int, new_cap: Decimal | None, assume_yes: bool) -> bool:
+    """Cost preview for the rest of an existing run."""
+    run = db.get_run(conn, run_id)
+    if run is None:
+        sys.exit(f"Run {run_id} does not exist.")
+    config = RunConfig.from_dict(run["config"])
+    platform = get_platform(config.platform, language=config.language)
+    cap = new_cap if new_cap is not None else run["budget_cap_usd"]
+    most = print_preview(estimate_remaining(conn, run_id, config, platform), cap,
+                         db.run_spent(conn, run_id), live=config.mode == "live")
+    return config.mode != "live" or confirm_spend(most, assume_yes)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="misinfo", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -58,10 +81,12 @@ def main(argv: list[str] | None = None) -> None:
 
     run = commands.add_parser("run", help="start a new run")
     run.add_argument("--config", default=str(DEMO_CONFIG), help="run config JSON file")
+    run.add_argument("--yes", action="store_true", help="skip the cost confirmation")
 
     resume = commands.add_parser("resume", help="continue an unfinished run")
     resume.add_argument("run_id", type=int)
     resume.add_argument("--budget-cap", type=Decimal, help="raise the run's budget cap")
+    resume.add_argument("--yes", action="store_true", help="skip the cost confirmation")
 
     stats = commands.add_parser("stats", help="print run statistics")
     stats.add_argument("run_id", type=int)
@@ -95,9 +120,17 @@ def main(argv: list[str] | None = None) -> None:
             elif args.command == "load-references":
                 load_references(conn)
             elif args.command == "run":
-                run_id = start_run(conn, RunConfig.from_file(args.config))
+                config = RunConfig.from_file(args.config)
+                if not preview_new_run(config, args.yes):
+                    print("Cancelled. Nothing was spent and no run was created.")
+                    return
+                db.apply_schema(conn)
+                run_id = start_run(conn, config)
                 print_run_stats(conn, run_id)
             elif args.command == "resume":
+                if not preview_resume(conn, args.run_id, args.budget_cap, args.yes):
+                    print("Cancelled. Nothing was spent; the run is unchanged.")
+                    return
                 resume_run(conn, args.run_id, args.budget_cap)
                 print_run_stats(conn, args.run_id)
             elif args.command == "stats":
