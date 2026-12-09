@@ -36,6 +36,12 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-09 | | Step 5 (tools): shared the catalog as a review PDF; swapped the shedding claim for "vaccines do more harm than good". Built the accuracy check: `eval_samples`/`eval_strata`/`eval_items`/`gold_labels` tables, `eval-sample` (stratified: 50 of 430 health-word sentences, 30 of 407 others, seed 452, deduplicated), labeling sheet `eval/run15-v1.csv` (git-ignored, no model answers: blind), `eval-import` (all-or-nothing validation), `classify --sample [--redo]`, `eval-report` (sensitivity/specificity/PPV by cutoff with Wilson intervals and weighted run estimates; claim and stance agreement; disagreements). Report layout checked with fake answers, then deleted. 144 tests. Waiting on hand labels. |
 
+| 2026-12-09 | | Hand labels for `run15-v1` imported as `rater-1`: 80 of 80, 32 health claims, 48 not. **Provenance:** items 1–27 labeled by the project author; 7 of those changed after Claude's review (#2, 3, 9, 11, 13, 23, 24; each row's note keeps the original). Items 28–80 were drafted by Claude and imported at the author's request without a row-by-row review (notes say "Claude draft"). So the reference standard is partly AI-drafted: state this when reporting accuracy. Import now accepts short stance forms ("endorse"). 146 tests. |
+
+| 2026-12-09 | | Accuracy check, first pass (`jev-1.14.0`, one request, $0.008 for 80 sentences): health claim at cutoff 0.6: sensitivity 91% (95% CI 76–97%), specificity 88%, PPV 83% (weighted for the run: 90/90/84%); 0.5 had 4 more false alarms and no extra catches. Claim agreement 75%; 16 of 16 right when p ≥ 0.8. Stance agreement 75%, but 6 of 25 endorsing sentences (hostile or sarcastic anti-vaccine text) came back *rebuts*; Jev's *rebuts* was right 2 of 8 times. Hypothesis: stance wasn't tied to a claim. Tried `jev-1.14.0+claim-stance` (second request naming the chosen claim; $0.0087): **stance unchanged** (still 6 endorses→rebuts, some now more confident, e.g. p=0.81), claim agreement 84% (could be run-to-run noise; not claimed as a gain). Didn't keep rewording the prompt against these 80 sentences, to avoid fitting the test set. Both answer sets kept under their model names. 150 tests. |
+
+| 2026-12-09 | | Kept `jev-1.14.0+claim-stance` as the classifier. Recorded the chosen cutoffs and review rules in `classify/rules.py`. Classifying all of run 15 should cost about $0.11. 154 tests. |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
@@ -46,6 +52,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 - **X over Facebook:** official pay-per-use API (~$0.005 per post read), stable IDs, explicit repost/quote/reply labels. Facebook hashtag search is weak and its scrapers are fragile.
 - **Search terms (chosen 2026-12-08 from `count-terms`, Nov 8 – Dec 7, English, reposts excluded):** #vaccines (1,361 posts), #vaccineinjury (66), #cancercure (284), #detox (221), #cleanse (65), #fluoride (66). Dropped for low volume: #naturalcancercure (0), #cancerhealing (2), #fluoridefree (9), #parasitecleanse (22). Left out: #antivax (157), likely used mostly by critics of anti-vaccine views. Two vaccine terms on purpose: a broad one and a community-specific one, to compare what each finds. Saved in `configs/main_run.json`; measurements in `term_volume_checks`. Check cost $0.11.
 - **Minimum follower count for selection:** focuses collection on public-facing accounts with real reach (where misinformation spreads), and avoids profiling private individuals who used a hashtag once. Small accounts are still recorded as discovered, so statistics show what was excluded.
+- **Classifier rules (2026-12-09, from the run15-v1 accuracy check):** a health claim when p ≥ 0.6; review when the claim choice is below 0.8 confidence or `other`; always review *rebuts* and *unclear* stances (Jev's *rebuts* was right 2 of 8 times). Kept the two-step stance design (stance asked about the chosen claim) even though it didn't improve stance accuracy: it ties each stance to the exact claim a report shows. Rules live in `classify/rules.py`, applied to stored raw answers.
 - **Jev + claim catalog instead of an LLM:** fits 30–40 hours, quotes are exact by construction, and reports are filled from database rows so nothing is invented. Limitation: only claims in the catalog are matched.
 
 ## Milestones
@@ -53,7 +60,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
 2. [x] X adapter: hashtag discovery and timelines
 3. [x] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
-4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (drafted, in review), accuracy check (sample drawn, labeling), Jev classification
+4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (drafted, in review), accuracy check (done: cutoff 0.6, review rules), Jev classification
 5. [ ] Real claim catalog and reference passages
 6. [ ] Reports and full statistics
 7. [ ] Stretch: embeddings to find claims missing from the catalog

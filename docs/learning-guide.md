@@ -86,7 +86,8 @@ point and resume without duplicates or double charges.
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
-| `classify/jev.py` | Jev adapter: one HTTP request per sentence asks all three questions, with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
+| `classify/jev.py` | Jev adapter: two HTTP requests per sentence (health claim and which claim; then the stance on the chosen claim), with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
+| `classify/rules.py` | Cutoffs and review rules chosen from the accuracy check, applied to the stored raw answers. | Choosing test cutoffs from data. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
 | `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
 | `evaluation.py` | Draws the stratified labeling sample, exports and imports the labeling sheet, prints the comparison report. | Reference standards; blinded labeling. |
@@ -590,6 +591,29 @@ dependency (third normal form).
   added later to measure agreement between people.
 - **The import is all or nothing:** it checks every row (codes, stance words, the
   sentence text still matching) and lists every problem in one pass.
+
+### 3.51 What the accuracy check decided, and a fix that failed
+Results on the 80 labeled sentences (details in LOG.md):
+- **Cutoff 0.6** for "is it a health claim": sensitivity about 90%, specificity 88%.
+  0.5 only added false alarms, and 0.7 started missing claims.
+- **Claim match:** right 16 of 16 times when Jev's confidence was at least 0.8, so
+  review only below that, or when the claim is `other`.
+- **Stance:** Jev often said *rebuts* on angry or sarcastic anti-vaccine replies.
+  The guess was that the stance question didn't say which claim, so a second
+  request was added that names the claim. **It didn't help:** the same sentences
+  still came back *rebuts*. The two-step design was kept anyway, because each stance
+  is now tied to the exact claim a report shows. The fix that works is a rule:
+  *rebuts* (and *unclear*) always go to a person.
+
+Two habits worth keeping:
+- **Report failed fixes.** A negative result is still a result, and hiding it would
+  overstate the system.
+- **Don't tune to the test set.** Rewording prompts until these 80 sentences score
+  well would make the score meaningless, like choosing a lab cutoff on the same
+  patients you then report accuracy on. A fresh sample is needed for that.
+
+The cutoffs live in `classify/rules.py`, separate from the classifier. Answers
+are stored raw, so the rules can change without paying to classify again.
 
 ---
 

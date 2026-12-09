@@ -159,7 +159,8 @@ def main(argv: list[str] | None = None) -> None:
 
     report = commands.add_parser("eval-report", help="compare the classifier with hand labels")
     report.add_argument("name")
-    report.add_argument("--model", default=None, help="default: the pinned Jev model")
+    report.add_argument("--model", default=None,
+                        help="stored model name to compare (default: the current Jev design)")
     report.add_argument("--labeler", default=evaluation.DEFAULT_LABELER)
 
     args = parser.parse_args(argv)
@@ -256,8 +257,8 @@ def main(argv: list[str] | None = None) -> None:
                 except (ValueError, FileNotFoundError) as error:
                     sys.exit(f"Nothing imported: {error}")
             elif args.command == "eval-report":
-                from misinfo.classify.jev import PINNED_MODEL
-                evaluation.print_report(conn, args.name, args.model or PINNED_MODEL, args.labeler)
+                from misinfo.classify.jev import DEFAULT_NAME
+                evaluation.print_report(conn, args.name, args.model or DEFAULT_NAME, args.labeler)
             elif args.command == "count-terms":
                 terms = load_terms_file(args.terms)
                 if confirm_spend(volume_worst_case(terms), args.yes):

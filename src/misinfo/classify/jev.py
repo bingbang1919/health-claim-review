@@ -1,13 +1,20 @@
 """Jev (TypeSafe AI) classifier, called directly over HTTP.
 
-One request per sentence asks all three questions at once:
+Two requests per sentence:
 
     POST https://api.typesafe.ai/v1/systemone
-    {"model": "jev-1.13.0",
-     "state": {"sentence": "...", "post": "..."},
-     "questions": {"is_health_claim": {"type": "noul", ...},
-                   "which_claim":     {"type": "choice", "criteria": {...}},
-                   "stance":          {"type": "choice", "criteria": {...}}}}
+    1. {"model": "jev-1.14.0",
+        "state": {"sentence": "...", "post": "..."},
+        "questions": {"is_health_claim": {"type": "noul", ...},
+                      "which_claim":     {"type": "choice", "criteria": {...}}}}
+    2. {"state": {"sentence": "...", "post": "...", "claim": "<the claim picked in 1>"},
+        "questions": {"stance": {"type": "choice", "criteria": {...}}}}
+
+Why two: stance only means something relative to a claim. Asked in the
+same request, Jev had to guess which claim, and on hostile anti-vaccine
+posts it often judged the author's stance on the OPPONENT's view (that
+vaccines are safe) and answered "rebuts" (6 of 32 hand-labeled claims).
+Naming the catalog claim fixes the question to the one people label.
 
 * "noul" is a yes/no question; Jev answers with P(yes).
 * "choice" picks exactly one option ID and gives probabilities for all.
@@ -17,8 +24,9 @@ One request per sentence asks all three questions at once:
   autism" means the opposite inside a post that refutes it.
 
 Only the sentence and post text are sent: never usernames or IDs.
-The model version is pinned, so answers don't shift if Jev is updated;
-it is part of `model`, so answers from two versions can coexist.
+The Jev version is pinned, so answers don't shift if Jev is updated. The
+stored model name is "<jev version>+<method>", so answers from another
+Jev version or an earlier question design are kept apart, not overwritten.
 """
 from __future__ import annotations
 
@@ -35,6 +43,10 @@ from misinfo.classify.base import (IS_HEALTH_CLAIM, NO, OTHER_CLAIM, STANCE, STA
 
 BASE_URL = "https://api.typesafe.ai/v1"
 PINNED_MODEL = "jev-1.14.0"   # what jev-latest resolved to on 2026-12-09
+# The question design. Answers stored before this existed (one request,
+# stance not tied to a claim) are under the bare name "jev-1.14.0".
+METHOD = "claim-stance"
+DEFAULT_NAME = f"{PINNED_MODEL}+{METHOD}"
 # USD per input token ($0.042 per million, as listed for Jev). Output tokens
 # are free. Check the TypeSafe console; update here if the price changes.
 PRICE_PER_INPUT_TOKEN = Decimal("0.042") / Decimal(1_000_000)
@@ -58,12 +70,22 @@ INSTRUCTIONS = {
         "context: a sentence that repeats a claim inside a post refuting it rebuts the claim."
     ),
 }
+# Used when a catalog claim was picked: stance on THAT claim.
+STANCE_ON_CLAIM = (
+    "What is the author's position on `claim`, as shown by `sentence`? Judge the position "
+    "on `claim` itself, not on the people or opinions the author argues with. Read `post` "
+    "for context: a sentence that repeats `claim` inside a post refuting it rebuts `claim`."
+)
 OTHER_DESCRIPTION = "None of the claims above fits, or there is no health claim."
 
 
-def build_request(item: SentenceInput, catalog: list[CatalogOption], model: str) -> dict:
-    claims = {c.slug: f"{c.label}. {c.description}" if c.description else c.label
-              for c in catalog}
+def claim_text(option: CatalogOption) -> str:
+    return f"{option.label}. {option.description}" if option.description else option.label
+
+
+def build_claim_request(item: SentenceInput, catalog: list[CatalogOption], model: str) -> dict:
+    """Request 1: is it a health claim, and which catalog claim?"""
+    claims = {c.slug: claim_text(c) for c in catalog}
     claims[OTHER_CLAIM] = OTHER_DESCRIPTION
     return {
         "model": model,
@@ -72,38 +94,69 @@ def build_request(item: SentenceInput, catalog: list[CatalogOption], model: str)
             IS_HEALTH_CLAIM: {"type": "noul", "instructions": INSTRUCTIONS[IS_HEALTH_CLAIM]},
             WHICH_CLAIM: {"type": "choice", "instructions": INSTRUCTIONS[WHICH_CLAIM],
                           "criteria": claims},
-            STANCE: {"type": "choice", "instructions": INSTRUCTIONS[STANCE],
-                     "criteria": dict(STANCES)},
         },
     }
 
 
-def parse_response(body: dict) -> ClassifierResult:
-    """Turn Jev's JSON into our Answer objects (raw kept as-is)."""
+def build_stance_request(item: SentenceInput, claim: CatalogOption | None, model: str) -> dict:
+    """Request 2: the author's stance on the claim from request 1. With no
+    catalog claim ("other"), the stance is on whatever claim the sentence makes."""
+    state = {"sentence": item.sentence, "post": item.post_text}
+    if claim is None:
+        instructions = INSTRUCTIONS[STANCE]
+    else:
+        state["claim"] = claim_text(claim)
+        instructions = STANCE_ON_CLAIM
+    return {
+        "model": model,
+        "state": state,
+        "questions": {STANCE: {"type": "choice", "instructions": instructions,
+                               "criteria": dict(STANCES)}},
+    }
+
+
+def _choice(a: dict) -> Answer:
+    choice = a["choice"]
+    return Answer(choice, (a.get("probabilities") or {}).get(choice), a.get("confidence"), a)
+
+
+def _tokens(body: dict) -> int:
+    return int((body.get("usage") or {}).get("input_tokens") or 0)
+
+
+def parse_claim_response(body: dict) -> tuple[dict, int]:
+    """Request 1's answers (raw kept as-is) and its input tokens."""
     try:
         answers = body["answers"]
         health = answers[IS_HEALTH_CLAIM]
         p_yes = float(health["noul"])
-        parsed = {IS_HEALTH_CLAIM: Answer(YES if p_yes >= 0.5 else NO, p_yes, None, health)}
-        for question in (WHICH_CLAIM, STANCE):
-            a = answers[question]
-            choice = a["choice"]
-            parsed[question] = Answer(choice, (a.get("probabilities") or {}).get(choice),
-                                      a.get("confidence"), a)
+        parsed = {IS_HEALTH_CLAIM: Answer(YES if p_yes >= 0.5 else NO, p_yes, None, health),
+                  WHICH_CLAIM: _choice(answers[WHICH_CLAIM])}
     except (KeyError, TypeError, ValueError) as error:
         raise ClassifierError(f"unexpected Jev response shape ({error!r})") from None
-    tokens = int((body.get("usage") or {}).get("input_tokens") or 0)
-    return ClassifierResult(parsed, body.get("model"), tokens, tokens * PRICE_PER_INPUT_TOKEN)
+    return parsed, _tokens(body)
+
+
+def parse_stance_response(body: dict, asked_about: str) -> tuple[Answer, int]:
+    try:
+        answer = _choice(body["answers"][STANCE])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ClassifierError(f"unexpected Jev response shape ({error!r})") from None
+    # Record which claim the stance is about, next to Jev's raw answer.
+    answer = Answer(answer.answer, answer.probability, answer.confidence,
+                    {**answer.raw, "asked_about": asked_about})
+    return answer, _tokens(body)
 
 
 class JevClassifier(Classifier):
     service = "typesafe"
 
-    def __init__(self, api_key: str, model: str = PINNED_MODEL,
+    def __init__(self, api_key: str, jev_model: str = PINNED_MODEL,
                  session: requests.Session | None = None, sleep=time.sleep) -> None:
         self._headers = {"Authorization": f"Bearer {api_key}",
                          "Content-Type": "application/json"}
-        self.model = model
+        self.jev_model = jev_model                 # sent to the API
+        self.model = f"{jev_model}+{METHOD}"       # stored with every answer
         self.session = session or requests.Session()
         self.sleep = sleep
 
@@ -111,14 +164,24 @@ class JevClassifier(Classifier):
         return f"JevClassifier({self.model}, <key hidden>)"
 
     def classify(self, item: SentenceInput, catalog: list[CatalogOption]) -> ClassifierResult:
-        body = self._post("/systemone", build_request(item, catalog, self.model))
-        return parse_response(body)
+        body = self._post("/systemone", build_claim_request(item, catalog, self.jev_model))
+        answers, tokens = parse_claim_response(body)
+        picked = answers[WHICH_CLAIM].answer
+        claim = next((c for c in catalog if c.slug == picked), None)
+        stance_body = self._post("/systemone", build_stance_request(item, claim, self.jev_model))
+        answers[STANCE], stance_tokens = parse_stance_response(stance_body, picked)
+        tokens += stance_tokens
+        return ClassifierResult(answers, body.get("model"), tokens, tokens * PRICE_PER_INPUT_TOKEN)
 
     def worst_case_cost(self, item: SentenceInput, catalog: list[CatalogOption]) -> Decimal:
         # English averages about 4 characters per token, but emoji and rare
         # scripts can take several tokens per character. Twice the request
         # JSON's length in characters is a generous upper bound on tokens.
-        chars = len(json.dumps(build_request(item, catalog, self.model), ensure_ascii=False))
+        # The stance request is sized for the longest claim it could name.
+        size = lambda request: len(json.dumps(request, ensure_ascii=False))  # noqa: E731
+        stance = max([size(build_stance_request(item, c, self.jev_model)) for c in catalog]
+                     + [size(build_stance_request(item, None, self.jev_model))])
+        chars = size(build_claim_request(item, catalog, self.jev_model)) + stance
         return 2 * chars * PRICE_PER_INPUT_TOKEN
 
     def list_models(self) -> dict:

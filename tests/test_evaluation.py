@@ -74,11 +74,19 @@ def test_parse_accepts_codes_slugs_other_and_any_case():
     assert 5 not in labels
 
 
+def test_parse_accepts_short_stance_forms():
+    labels, errors = parse_sheet([row(1, "y", "V1", "Endorse"), row(2, "y", "V1", "rebut"),
+                                  row(3, "y", "V1", "question")], CODES)
+    assert errors == []
+    assert [labels[i].stance for i in (1, 2, 3)] == ["endorses", "rebuts", "questions"]
+
+
 @pytest.mark.parametrize("bad, message", [
     (row(1, "maybe"), "should be y or n"),
     (row(1, "y", "", "endorses"), "needs a claim code"),
     (row(1, "y", "V9", "endorses"), "unknown claim"),
     (row(1, "y", "V1", "agrees"), "stance 'agrees'"),
+    (row(1, "y", "V1", "re"), "stance 're'"),
     (row(1, "n", "V1"), "leave claim and stance empty"),
     (row(1, "", "V1"), "health_claim is empty"),
     (row("one", "n"), "not a number"),

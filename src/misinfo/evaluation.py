@@ -114,6 +114,13 @@ def export_sheet(conn, sample_id: int, name: str) -> Path:
 # Reading the labels back
 # ---------------------------------------------------------------------
 
+def stance_word(text: str) -> str:
+    """Accept a clear short form: 'endorse' or 'Rebut' mean 'endorses' and 'rebuts'."""
+    text = text.lower()
+    matches = [s for s in STANCES if s.startswith(text)] if len(text) >= 3 else []
+    return matches[0] if len(matches) == 1 else text
+
+
 @dataclass(frozen=True)
 class Label:
     is_health_claim: bool
@@ -171,6 +178,7 @@ def parse_sheet(rows: list[dict], codes: dict[str, str]) -> tuple[dict[int, Labe
             slug = claim
         else:
             errors.append(f"{where}: unknown claim {claim!r}")
+        stance = stance_word(stance)
         if stance not in STANCES:
             errors.append(f"{where}: stance {stance!r} should be one of {', '.join(STANCES)}")
         if slug and stance in STANCES:
