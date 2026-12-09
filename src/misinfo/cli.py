@@ -16,6 +16,7 @@ modules. No pipeline logic lives here.
     misinfo segment RUN_ID            split a run's authored posts into sentences (free)
     misinfo classify RUN_ID           answer the three questions for every sentence
     misinfo mentions RUN_ID           apply the review rules to stored answers (free)
+    misinfo findings RUN_ID           show what the classifier found, account by account
     misinfo eval-sample RUN_ID --name N   draw sentences to hand-label; writes eval/N.csv
     misinfo eval-import N             read hand labels from eval/N.csv
     misinfo eval-report N             compare the classifier with the hand labels
@@ -23,6 +24,7 @@ modules. No pipeline logic lives here.
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
 from decimal import Decimal
 
@@ -40,6 +42,7 @@ from misinfo.budget import BudgetExceeded
 from misinfo import evaluation
 from misinfo.mentions import build_mentions
 from misinfo.show import show_run
+from misinfo.findings import show_findings
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
 from misinfo.stats import print_run_stats
@@ -98,6 +101,8 @@ def preview_resume(conn, run_id: int, new_cap: Decimal | None, assume_yes: bool)
 
 
 def main(argv: list[str] | None = None) -> None:
+    # `misinfo findings 15 | head` should stop quietly, not print a traceback.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     parser = argparse.ArgumentParser(prog="misinfo", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -148,6 +153,14 @@ def main(argv: list[str] | None = None) -> None:
     mentions = commands.add_parser("mentions", help="rebuild claim findings from stored answers (free)")
     mentions.add_argument("run_id", type=int)
     mentions.add_argument("--model", help="whose answers to use (default: the one that classified most)")
+
+    found = commands.add_parser("findings", help="show what the classifier found, per account")
+    found.add_argument("run_id", type=int)
+    found.add_argument("--account", help="only this account (username)")
+    found.add_argument("--claim", help="only this claim: a code like V2, or a slug")
+    found.add_argument("--review", action="store_true", help="only findings that need review")
+    found.add_argument("--gaps", action="store_true",
+                       help="claims NOT in the catalog instead (possible catalog gaps)")
 
     sample = commands.add_parser("eval-sample", help="draw sentences to hand-label")
     sample.add_argument("run_id", type=int)
@@ -255,6 +268,8 @@ def main(argv: list[str] | None = None) -> None:
             elif args.command == "mentions":
                 db.apply_schema(conn)
                 build_mentions(conn, args.run_id, args.model)
+            elif args.command == "findings":
+                show_findings(conn, args.run_id, args.account, args.claim, args.review, args.gaps)
             elif args.command == "eval-sample":
                 db.apply_schema(conn)
                 sizes = {"health-words": args.health_words, "other": args.other}

@@ -46,6 +46,8 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-09 | | Rule change: `other` findings are no longer queued for review; they are counted as possible catalog gaps. Rebuilt run 15 findings for free (`misinfo mentions 15`): review queue 236 → 99 of the 209 catalog matches (89 below 0.8 confidence, 20 rebuts, 1 unclear). Quality checks 8–9 updated and still 0. 159 tests. |
 
+| 2026-12-09 | | Dropped reference passages and cited reports (milestone 5). Added `misinfo findings RUN_ID` to show the findings: per account and claim, exact quotes (entities decoded for reading), stance, health-claim and match confidence, post link, and review reasons; filters `--account`, `--claim` (code like V2 or slug), `--review`, `--gaps`; identical repeated posts merged with a count. CLI now exits quietly when piped to `head`. 161 tests. |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
@@ -57,6 +59,7 @@ Target: 30–40 hours. Record time and decisions as you go.
 - **Search terms (chosen 2026-12-08 from `count-terms`, Nov 8 – Dec 7, English, reposts excluded):** #vaccines (1,361 posts), #vaccineinjury (66), #cancercure (284), #detox (221), #cleanse (65), #fluoride (66). Dropped for low volume: #naturalcancercure (0), #cancerhealing (2), #fluoridefree (9), #parasitecleanse (22). Left out: #antivax (157), likely used mostly by critics of anti-vaccine views. Two vaccine terms on purpose: a broad one and a community-specific one, to compare what each finds. Saved in `configs/main_run.json`; measurements in `term_volume_checks`. Check cost $0.11.
 - **Minimum follower count for selection:** focuses collection on public-facing accounts with real reach (where misinformation spreads), and avoids profiling private individuals who used a hashtag once. Small accounts are still recorded as discovered, so statistics show what was excluded.
 - **Classifier rules (2026-12-09, from the run15-v1 accuracy check):** a health claim when p ≥ 0.6; review a catalog match when its confidence is below 0.8 or its stance is *rebuts* or *unclear*; claims not in the catalog (`other`) are listed as possible catalog gaps instead of being queued (changed after the run 15 spot check: they were mostly accurate public-health statements) (Jev's *rebuts* was right 2 of 8 times). Kept the two-step stance design (stance asked about the chosen claim) even though it didn't improve stance accuracy: it ties each stance to the exact claim a report shows. Rules live in `classify/rules.py`, applied to stored raw answers.
+- **No reference passages or cited reports (2026-12-09, author's call):** the project shows what Jev found (`misinfo findings`) instead of writing reports that cite medical sources. Keeps scope within the course's hours; judging truth is left to the reviewing professional.
 - **Jev + claim catalog instead of an LLM:** fits 30–40 hours, quotes are exact by construction, and reports are filled from database rows so nothing is invented. Limitation: only claims in the catalog are matched.
 
 ## Milestones
@@ -65,6 +68,6 @@ Target: 30–40 hours. Record time and decisions as you go.
 2. [x] X adapter: hashtag discovery and timelines
 3. [x] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
 4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (drafted, in review), accuracy check (done: cutoff 0.6, review rules), Jev classification (done: run 15, 346 findings)
-5. [ ] Real claim catalog and reference passages
-6. [ ] Reports and full statistics
+5. [-] Reference passages: dropped (2026-12-09); the real catalog was done in milestone 4
+6. [ ] Showing results: `misinfo findings` (done) and full statistics
 7. [ ] Stretch: embeddings to find claims missing from the catalog

@@ -87,6 +87,7 @@ point and resume without duplicates or double charges.
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
 | `classify/jev.py` | Jev adapter: two HTTP requests per sentence (health claim and which claim; then the stance on the chosen claim), with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
+| `findings.py` | Prints the findings per account and claim, with exact quotes, links, confidence, and review reasons. | Presenting results with their uncertainty. |
 | `mentions.py` | Applies the rules to stored answers and replaces the run's `claim_mentions` in one transaction. | Derived data you can rebuild for free. |
 | `classify/rules.py` | Cutoffs and review rules chosen from the accuracy check, applied to the stored raw answers. | Choosing test cutoffs from data. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
