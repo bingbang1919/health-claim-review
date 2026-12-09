@@ -311,19 +311,36 @@ CREATE TABLE IF NOT EXISTS classifications (
     UNIQUE (run_id, segment_id, question, model)
 );
 
--- A sentence that contains a health claim. catalog_claim_id is NULL
--- when Jev answered "none of these": the claim is real but not in the
--- catalog, so it is flagged for professional review.
+-- A sentence that contains a health claim: the classifier's raw answers
+-- after the review rules (classify/rules.py). catalog_claim_id is NULL
+-- when the classifier answered "other": the claim is real but not in the
+-- catalog, so it is flagged for professional review. Probabilities are not
+-- copied here; they stay in classifications (run, segment, model) and are
+-- joined when needed, so there is one source of truth.
 CREATE TABLE IF NOT EXISTS claim_mentions (
     id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     run_id            BIGINT NOT NULL REFERENCES runs(id),
     segment_id        BIGINT NOT NULL REFERENCES segments(id),
+    model             TEXT NOT NULL,     -- whose answers these are
     catalog_claim_id  BIGINT REFERENCES catalog_claims(id),
-    stance            TEXT CHECK (stance IN ('endorses', 'questions', 'rebuts', 'reports', 'unclear')),
+    stance            TEXT NOT NULL CHECK (stance IN ('endorses', 'questions', 'rebuts', 'reports', 'unclear')),
     needs_review      BOOLEAN NOT NULL DEFAULT false,
     review_reason     TEXT,
-    UNIQUE (run_id, segment_id)
+    UNIQUE (run_id, segment_id),
+    -- named, so the migration below can tell it already exists
+    CONSTRAINT claim_mentions_review_reason_check CHECK (needs_review = (review_reason IS NOT NULL))
 );
+-- Migration 4: the table was still empty when model was added and stance
+-- became required, so NOT NULL is safe.
+ALTER TABLE claim_mentions ADD COLUMN IF NOT EXISTS model TEXT NOT NULL;
+ALTER TABLE claim_mentions ALTER COLUMN stance SET NOT NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claim_mentions_review_reason_check') THEN
+        ALTER TABLE claim_mentions ADD CONSTRAINT claim_mentions_review_reason_check
+            CHECK (needs_review = (review_reason IS NOT NULL));
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS claim_mentions_claim_idx ON claim_mentions (catalog_claim_id);
 
 

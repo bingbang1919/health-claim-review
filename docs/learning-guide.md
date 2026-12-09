@@ -87,6 +87,7 @@ point and resume without duplicates or double charges.
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
 | `classify/jev.py` | Jev adapter: two HTTP requests per sentence (health claim and which claim; then the stance on the chosen claim), with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
+| `mentions.py` | Applies the rules to stored answers and replaces the run's `claim_mentions` in one transaction. | Derived data you can rebuild for free. |
 | `classify/rules.py` | Cutoffs and review rules chosen from the accuracy check, applied to the stored raw answers. | Choosing test cutoffs from data. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
 | `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
@@ -597,7 +598,12 @@ Results on the 80 labeled sentences (details in LOG.md):
 - **Cutoff 0.6** for "is it a health claim": sensitivity about 90%, specificity 88%.
   0.5 only added false alarms, and 0.7 started missing claims.
 - **Claim match:** right 16 of 16 times when Jev's confidence was at least 0.8, so
-  review only below that, or when the claim is `other`.
+  review only below that.
+- **Claims not in the catalog** (`other`) were first queued for review too. On the
+  full run they turned out to be mostly accurate public-health statements, because
+  "is it a health claim?" counts true claims as well. They would have buried the
+  uncertain matches, so they're now listed as possible catalog gaps instead. The rule
+  change cost nothing: findings were rebuilt from the stored answers.
 - **Stance:** Jev often said *rebuts* on angry or sarcastic anti-vaccine replies.
   The guess was that the stance question didn't say which claim, so a second
   request was added that names the claim. **It didn't help:** the same sentences
@@ -614,6 +620,19 @@ Two habits worth keeping:
 
 The cutoffs live in `classify/rules.py`, separate from the classifier. Answers
 are stored raw, so the rules can change without paying to classify again.
+
+### 3.52 Findings are rebuilt, not edited
+`claim_mentions` is derived from `classifications` plus the rules. `misinfo mentions`
+deletes the run's findings and inserts fresh ones inside one transaction, so a reader
+never sees half old and half new. Three choices keep it honest:
+- **No copied numbers.** Probabilities stay in `classifications`; a finding only
+  records which model's answers it came from (`model`) and joins back to them.
+  One source of truth means the two can't disagree.
+- **Constraints carry the rules' shape:** `stance` is required, and
+  `CHECK (needs_review = (review_reason IS NOT NULL))` means a flagged finding always
+  says why, and an unflagged one never has a stray reason.
+- **Quality checks 7–9** re-derive the findings in SQL and count disagreements with
+  the stored rows, which must be zero.
 
 ---
 

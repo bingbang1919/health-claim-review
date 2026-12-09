@@ -15,6 +15,7 @@ modules. No pipeline logic lives here.
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
     misinfo segment RUN_ID            split a run's authored posts into sentences (free)
     misinfo classify RUN_ID           answer the three questions for every sentence
+    misinfo mentions RUN_ID           apply the review rules to stored answers (free)
     misinfo eval-sample RUN_ID --name N   draw sentences to hand-label; writes eval/N.csv
     misinfo eval-import N             read hand labels from eval/N.csv
     misinfo eval-report N             compare the classifier with the hand labels
@@ -37,6 +38,7 @@ from misinfo.classify.run import classify_run
 from misinfo.classify.base import ClassifierFatalError
 from misinfo.budget import BudgetExceeded
 from misinfo import evaluation
+from misinfo.mentions import build_mentions
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
@@ -143,6 +145,10 @@ def main(argv: list[str] | None = None) -> None:
     classify.add_argument("--redo", action="store_true",
                           help="with --sample: replace this model's earlier answers (after a catalog change)")
 
+    mentions = commands.add_parser("mentions", help="rebuild claim findings from stored answers (free)")
+    mentions.add_argument("run_id", type=int)
+    mentions.add_argument("--model", help="whose answers to use (default: the one that classified most)")
+
     sample = commands.add_parser("eval-sample", help="draw sentences to hand-label")
     sample.add_argument("run_id", type=int)
     sample.add_argument("--name", required=True, help="a name for the sample, e.g. run15-v1")
@@ -174,6 +180,7 @@ def main(argv: list[str] | None = None) -> None:
                 print()
                 segment_run(conn, run_id)
                 classify_run(conn, run_id, get_classifier("demo"))
+                build_mentions(conn, run_id, "demo-keywords")
                 print_run_stats(conn, run_id)
             elif args.command == "init-db":
                 db.apply_schema(conn)
@@ -240,9 +247,14 @@ def main(argv: list[str] | None = None) -> None:
                 try:
                     classify_run(conn, args.run_id, classifier,
                                  confirm=lambda worst: confirm_spend(worst, args.yes), only=only)
+                    if only is None:
+                        build_mentions(conn, args.run_id, classifier.model)
                 except (ClassifierFatalError, BudgetExceeded) as stop:
                     sys.exit(f"Classification stopped: {stop}\n"
                              f"Answers stored so far are kept; rerun to continue.")
+            elif args.command == "mentions":
+                db.apply_schema(conn)
+                build_mentions(conn, args.run_id, args.model)
             elif args.command == "eval-sample":
                 db.apply_schema(conn)
                 sizes = {"health-words": args.health_words, "other": args.other}

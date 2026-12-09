@@ -28,11 +28,16 @@ def is_claim(p_health_claim: float) -> bool:
 
 
 def review_reasons(claim: str, p_claim: float | None, stance: str) -> list[str]:
-    """Why a found claim needs a person to check it (empty: none)."""
-    reasons = []
+    """Why a found claim needs a person to check it (empty: none).
+
+    Claims not in the catalog ("other") are never queued: in run 15 they were
+    mostly accurate public-health statements, and they would bury the
+    uncertain catalog matches. They are listed separately as possible
+    catalog gaps instead (misinfo stats)."""
     if claim == OTHER_CLAIM:
-        reasons.append("claim not in the catalog")
-    elif p_claim is None or p_claim < CONFIDENT_CLAIM:
+        return []
+    reasons = []
+    if p_claim is None or p_claim < CONFIDENT_CLAIM:
         reasons.append(f"claim match below {CONFIDENT_CLAIM:.0%} confidence")
     if stance in ALWAYS_REVIEW_STANCES:
         reasons.append(f"stance '{stance}' is often wrong")

@@ -83,3 +83,43 @@ JOIN sampled_posts sp ON sp.account_collection_id = ac.id
 JOIN segments s       ON s.post_id = sp.post_id
 JOIN posts p          ON p.id = s.post_id
 WHERE ac.run_id = :run_id;
+
+\echo '== 7. Every sentence has all three answers from each model (incomplete must be 0) =='
+SELECT model, COUNT(DISTINCT segment_id) AS sentences,
+       COUNT(*) FILTER (WHERE n <> 3) AS incomplete
+FROM (SELECT model, segment_id, COUNT(*) AS n FROM classifications
+      WHERE run_id = :run_id GROUP BY model, segment_id) t
+GROUP BY model ORDER BY model;
+
+\echo '== 8. Findings agree with the stored answers and the rules (all problem counts must be 0) =='
+-- Rules from classify/rules.py: claim when p >= 0.6; a catalog match is
+-- reviewed below 0.8 confidence or with a rebuts/unclear stance; "other"
+-- (not in the catalog) is never queued.
+SELECT COUNT(*) AS findings,
+       COUNT(*) FILTER (WHERE h.probability < 0.6) AS below_cutoff,
+       COUNT(*) FILTER (WHERE COALESCE(c.slug, 'other') <> w.answer) AS claim_differs,
+       COUNT(*) FILTER (WHERE m.stance <> k.answer) AS stance_differs,
+       COUNT(*) FILTER (WHERE m.needs_review <> (w.answer <> 'other' AND (w.probability < 0.8
+                                                 OR k.answer IN ('rebuts', 'unclear')))) AS review_wrong,
+       COUNT(*) FILTER (WHERE s.post_id NOT IN (
+           SELECT sp.post_id FROM account_collections ac
+           JOIN sampled_posts sp ON sp.account_collection_id = ac.id
+           WHERE ac.run_id = :run_id)) AS outside_run
+FROM claim_mentions m
+JOIN segments s ON s.id = m.segment_id
+LEFT JOIN catalog_claims c ON c.id = m.catalog_claim_id
+JOIN classifications h ON h.run_id = m.run_id AND h.segment_id = m.segment_id
+                      AND h.model = m.model AND h.question = 'is_health_claim'
+JOIN classifications w ON w.run_id = m.run_id AND w.segment_id = m.segment_id
+                      AND w.model = m.model AND w.question = 'which_claim'
+JOIN classifications k ON k.run_id = m.run_id AND k.segment_id = m.segment_id
+                      AND k.model = m.model AND k.question = 'stance'
+WHERE m.run_id = :run_id;
+
+\echo '== 9. Sentences at or above the cutoff with no finding (must be 0) =='
+SELECT COUNT(*) AS missing_findings
+FROM classifications h
+WHERE h.run_id = :run_id AND h.question = 'is_health_claim' AND h.probability >= 0.6
+  AND h.model = (SELECT MIN(model) FROM claim_mentions WHERE run_id = :run_id)
+  AND NOT EXISTS (SELECT 1 FROM claim_mentions m
+                  WHERE m.run_id = h.run_id AND m.segment_id = h.segment_id);

@@ -745,3 +745,55 @@ def delete_classifications(conn, run_id: int, segment_ids: list[int], model: str
         "DELETE FROM classifications WHERE run_id = %s AND model = %s AND segment_id = ANY(%s)",
         (run_id, model, segment_ids),
     ).rowcount
+
+
+# ---------------------------------------------------------------------
+# Claim mentions (findings)
+# ---------------------------------------------------------------------
+
+def answers_by_sentence(conn, run_id: int, model: str) -> list[dict]:
+    """One row per classified sentence: the three raw answers side by side."""
+    return conn.execute(
+        """
+        SELECT h.segment_id,
+               h.probability AS p_health_claim,
+               w.answer AS claim, w.probability AS p_claim,
+               k.answer AS stance
+        FROM classifications h
+        JOIN classifications w ON w.run_id = h.run_id AND w.segment_id = h.segment_id
+                              AND w.model = h.model AND w.question = 'which_claim'
+        JOIN classifications k ON k.run_id = h.run_id AND k.segment_id = h.segment_id
+                              AND k.model = h.model AND k.question = 'stance'
+        WHERE h.run_id = %s AND h.model = %s AND h.question = 'is_health_claim'
+        ORDER BY h.segment_id
+        """,
+        (run_id, model),
+    ).fetchall()
+
+
+def most_used_model(conn, run_id: int) -> str | None:
+    row = conn.execute(
+        """
+        SELECT model FROM classifications WHERE run_id = %s
+        GROUP BY model ORDER BY COUNT(*) DESC, model LIMIT 1
+        """,
+        (run_id,),
+    ).fetchone()
+    return row["model"] if row else None
+
+
+def replace_mentions(conn, run_id: int, model: str, mentions: list[dict]) -> None:
+    """Swap in a fresh set of findings for the run, all at once."""
+    claim_ids = claim_ids_by_slug(conn)
+    with conn.transaction():
+        conn.execute("DELETE FROM claim_mentions WHERE run_id = %s", (run_id,))
+        for m in mentions:
+            conn.execute(
+                """
+                INSERT INTO claim_mentions (run_id, segment_id, model, catalog_claim_id, stance,
+                                            needs_review, review_reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (run_id, m["segment_id"], model, claim_ids.get(m["claim"]), m["stance"],
+                 m["review_reason"] is not None, m["review_reason"]),
+            )

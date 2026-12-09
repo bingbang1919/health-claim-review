@@ -136,6 +136,7 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo segment RUN_ID` | Split a run's authored posts into sentences with exact positions (free; safe to repeat) |
 | `misinfo classify RUN_ID [--classifier demo\|jev] [--yes]` | Ask the three questions (health claim? which catalog claim? stance?) for every sentence; shows the worst-case cost and asks first when it's paid (Jev); skips sentences already done |
 | `misinfo classify RUN_ID --sample NAME [--redo]` | Classify only an evaluation sample's sentences; `--redo` replaces earlier answers (after a catalog change) |
+| `misinfo mentions RUN_ID [--model M]` | Rebuild the run's claim findings from stored answers with the current review rules (free; `classify` does this automatically) |
 | `misinfo eval-sample RUN_ID --name NAME` | Draw a stratified sample of distinct sentences to hand-label; writes `eval/NAME.csv` (git-ignored) |
 | `misinfo eval-import NAME [--labeler WHO]` | Check and import a filled-in labeling sheet; lists every problem and imports nothing if any |
 | `misinfo eval-report NAME` | Compare the classifier with the hand labels: sensitivity, specificity, and precision by cutoff; claim and stance agreement; disagreements |

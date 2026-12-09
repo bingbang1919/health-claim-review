@@ -1,7 +1,7 @@
 """Collection statistics for a run, always shown with explicit denominators.
 
 "60%" alone hides how small a sample is; "3 of 5 (60.0%)" does not.
-Later milestones add claim and report statistics here.
+Claim findings follow the classifier's raw answers.
 """
 from __future__ import annotations
 
@@ -217,6 +217,7 @@ def print_run_stats(conn, run_id: int) -> None:
         print(f"  {row['post_type']}: {ratio(row['n'], collected)}")
 
     _print_classification_stats(conn, run_id)
+    _print_mention_stats(conn, run_id)
 
 
 def _print_classification_stats(conn, run_id: int) -> None:
@@ -261,3 +262,87 @@ def _print_classification_stats(conn, run_id: int) -> None:
             print(f"  {title} (health-claim sentences only):")
             for r in rows:
                 print(f"    {r['answer']}: {ratio(r['n'], claims)}")
+
+
+def _print_mention_stats(conn, run_id: int) -> None:
+    """Findings: answers after the review rules (classify/rules.py)."""
+    from misinfo.classify.rules import CONFIDENT_CLAIM, HEALTH_CLAIM_CUTOFF
+
+    summary = conn.execute(
+        """
+        SELECT MIN(m.model) AS model, COUNT(*) AS mentions,
+               COUNT(*) FILTER (WHERE m.needs_review) AS review,
+               COUNT(*) FILTER (WHERE m.catalog_claim_id IS NULL) AS other,
+               COUNT(DISTINCT p.account_id) AS accounts
+        FROM claim_mentions m JOIN segments s ON s.id = m.segment_id
+        JOIN posts p ON p.id = s.post_id
+        WHERE m.run_id = %s
+        """,
+        (run_id,),
+    ).fetchone()
+    if not summary["mentions"]:
+        return
+    n = summary["mentions"]
+    classified = conn.execute(
+        """SELECT COUNT(*) AS n FROM classifications
+           WHERE run_id = %s AND model = %s AND question = 'is_health_claim'""",
+        (run_id, summary["model"]),
+    ).fetchone()["n"]
+    collected_accounts = conn.execute(
+        "SELECT COUNT(*) AS n FROM account_collections WHERE run_id = %s", (run_id,)
+    ).fetchone()["n"]
+
+    print(f"\nClaim findings ({summary['model']}; health claim when p ≥ {HEALTH_CLAIM_CUTOFF}):")
+    print(f"  Sentences with a health claim: {ratio(n, classified)}")
+    print(f"  Accounts with at least one: {ratio(summary['accounts'], collected_accounts)}")
+    print(f"  Not in the catalog ('other'; possible catalog gaps, not queued): "
+          f"{ratio(summary['other'], n)}")
+    in_catalog = n - summary["other"]
+    print(f"  Catalog matches needing professional review: {ratio(summary['review'], in_catalog)}")
+    reasons = conn.execute(
+        """
+        SELECT reason, COUNT(*) AS k
+        FROM claim_mentions m, unnest(string_to_array(m.review_reason, '; ')) AS reason
+        WHERE m.run_id = %s GROUP BY reason ORDER BY k DESC, reason
+        """,
+        (run_id,),
+    ).fetchall()
+    for r in reasons:
+        print(f"    {r['reason']}: {r['k']}")
+
+    print("  By topic:")
+    for r in conn.execute(
+        """
+        SELECT COALESCE(c.topic, 'not in catalog') AS topic, COUNT(*) AS k
+        FROM claim_mentions m LEFT JOIN catalog_claims c ON c.id = m.catalog_claim_id
+        WHERE m.run_id = %s GROUP BY 1 ORDER BY k DESC, 1
+        """,
+        (run_id,),
+    ):
+        print(f"    {r['topic']}: {ratio(r['k'], n)}")
+
+    print("  Stance:")
+    for r in conn.execute(
+        """SELECT stance, COUNT(*) AS k FROM claim_mentions WHERE run_id = %s
+           GROUP BY stance ORDER BY k DESC, stance""",
+        (run_id,),
+    ):
+        print(f"    {r['stance']}: {ratio(r['k'], n)}")
+
+    print(f"  Catalog claims found (sentences / accounts; 'sure' = match p ≥ {CONFIDENT_CLAIM}):")
+    for r in conn.execute(
+        """
+        SELECT c.label, COUNT(*) AS k, COUNT(DISTINCT p.account_id) AS accounts,
+               COUNT(*) FILTER (WHERE w.probability >= %s) AS sure
+        FROM claim_mentions m
+        JOIN catalog_claims c ON c.id = m.catalog_claim_id
+        JOIN segments s ON s.id = m.segment_id
+        JOIN posts p ON p.id = s.post_id
+        JOIN classifications w ON w.run_id = m.run_id AND w.segment_id = m.segment_id
+                              AND w.model = m.model AND w.question = 'which_claim'
+        WHERE m.run_id = %s
+        GROUP BY c.label ORDER BY k DESC, c.label
+        """,
+        (CONFIDENT_CLAIM, run_id),
+    ):
+        print(f"    {r['label']}: {r['k']} / {r['accounts']} ({r['sure']} sure)")
