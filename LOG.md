@@ -24,6 +24,8 @@ Target: 30–40 hours. Record time and decisions as you go.
 
 | 2026-12-08 | | Fixes from the quality check: topic collection mode (`collection_mode: "topic"`, `topic_keywords`, `collection_slices`; own posts matching topic terms via `from:<id> (...) -is:retweet`, 4 slices, no user reads), ranking by distinct discovered posts (`normalized_text()` SQL function), and `--reuse-discovery` (migration 2: `runs.discovery_source_run_id`). On run 10's discovery the new ranking drops old ranks 3, 8 and 13 (repeated texts). `configs/topic_run.json`: worst case $4.00, cap $5. 84 tests. |
 
+| 2026-12-09 | | Topic run (run 15, reusing run 10's discovery): 20 accounts, 322 posts, all authored, median sample span about 22 days (was about 50 hours), no wordless posts, $1.885 recorded. Spot check: about 20 of 25 random posts on-topic (misses: "digital detox", #CancerCure on stock posts). Run 14 was an accidental identical repeat of run 15, also recorded at $1.885; X probably billed the repeated posts once (same UTC day), so the recorded $12.08 project total is an upper bound. Compared in `docs/dataset.md`. |
+
 ## Decisions and why
 
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.

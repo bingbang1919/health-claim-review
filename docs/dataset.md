@@ -11,8 +11,9 @@ The data itself stays in the local database and is **not** in this repository.
 This document reports totals and selection ranks only, never usernames.
 
 > **Follow-up:** problems 1–3 below led to topic-targeted collection, ranking by
-> distinct posts, and discovery reuse (see `LOG.md`). Run 10 stays as the timeline
-> baseline.
+> distinct posts, and discovery reuse. The result is run 15; see
+> [Run 15: topic-targeted collection](#run-15-topic-targeted-collection) at the end.
+> Run 10 stays as the timeline baseline.
 
 ## Summary
 
@@ -129,3 +130,36 @@ by hashtag and reach, observed for hours to weeks.
   accounts with public reach rather than private individuals.
 - The database is local and not published. This document uses totals and ranks only.
 - Reports are for review by medical professionals, who make the final judgments.
+
+## Run 15: topic-targeted collection
+
+Run 15 reused run 10's discovery (no new searches), ranked accounts by distinct
+discovered posts, and collected with `collection_mode: "topic"`: each account's own
+posts (no reposts) mentioning any of 27 topic terms, across four weekly slices
+(`configs/topic_run.json`). Run 14 is an accidental identical repeat of run 15
+(same config, same 322 posts) and is not used.
+
+| | Run 10 (timeline) | Run 15 (topic) |
+|---|---|---|
+| Accounts collected | 20 | 20 (17 shared with run 10) |
+| Posts collected | 600 | 322 |
+| Authored (account's own words) | 485 (81%) | 322 (100%) |
+| Median time covered per account | about 50 hours | about 22 days |
+| Samples covering under 24 hours | 8 of 20 | 0 of 20 (shortest: 89 hours) |
+| Posts with no words (media, mentions only) | 61 | 0 |
+| Collection cost recorded | $3.02 | $1.885 |
+
+- **Recency bias is fixed.** Every sample now spans days to weeks.
+- **Relevance is much higher, but measure it honestly.** The keyword check now
+  matches 100% of posts, but only because posts were *selected* by keywords, so
+  that number is circular. In a random spot check of 25 posts, about 20 were
+  about the study's health topics. The misses were keyword collisions: "detox"
+  in "digital detox", and #CancerCure tacked onto stock-market posts.
+- **Some samples are thin.** 13 accounts have 10 or more posts; 5 have fewer than 5.
+  Those accounts mention the topics rarely, which is itself informative: they
+  were found by a hashtag but don't post about it much.
+- **Repetition remains within accounts.** One account has 15 duplicates among its
+  18 posts, and another has 7 of 30. Duplicates can be grouped when reports are built.
+- **What topic mode can't tell you:** what share of an account's posting is about
+  health, since off-topic posts were never fetched. Run 10's timeline sample is the
+  better (if noisy) source for that.
