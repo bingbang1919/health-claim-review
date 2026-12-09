@@ -40,9 +40,18 @@ ARCHIVE_COUNTS = "/tweets/counts/all"
 
 # Counts are billed per REQUEST, not per post counted.
 COUNT_PRICE_PER_REQUEST = {RECENT_COUNTS: Decimal("0.005"), ARCHIVE_COUNTS: Decimal("0.010")}
-# The docs don't say how many days one counts request covers. This cap
-# bounds the cost; if it is ever reached, the result is marked incomplete.
-MAX_COUNT_PAGES = 4
+# The docs don't say how many days one counts request covers. In practice
+# one full-archive request covered a whole 30-day window (14 terms, 14
+# requests), so the page cap grows with the window: one page per 30 days
+# plus 2 spare, never fewer than 4. It bounds the cost; if it is ever
+# reached, the result is marked incomplete.
+MIN_COUNT_PAGES = 4
+DAYS_PER_COUNT_PAGE = 30
+
+
+def max_count_pages(start: date, end: date) -> int:
+    days = (end - start).days + 1
+    return max(MIN_COUNT_PAGES, -(-days // DAYS_PER_COUNT_PAGE) + 2)
 
 # Which fields to ask for. Asking only for what we use keeps responses small.
 TWEET_FIELDS = "created_at,author_id,referenced_tweets,note_tweet,lang,public_metrics,conversation_id"
@@ -170,7 +179,7 @@ class XPlatform(Platform):
         daily: dict[str, int] = {}
         requests_made = 0
         token = None
-        for _ in range(MAX_COUNT_PAGES):
+        for _ in range(max_count_pages(start, end)):
             if token:
                 params["next_token"] = token
             body = self._get(endpoint, endpoint, params)
@@ -198,7 +207,7 @@ class XPlatform(Platform):
         if window is None:
             return Decimal("0")
         endpoint = RECENT_COUNTS if self._recent_ok(window[0]) else ARCHIVE_COUNTS
-        return MAX_COUNT_PAGES * COUNT_PRICE_PER_REQUEST[endpoint]
+        return max_count_pages(start, end) * COUNT_PRICE_PER_REQUEST[endpoint]
 
     def _recent_ok(self, start_time: datetime) -> bool:
         """Recent endpoints only accept start times within the last 7 days."""

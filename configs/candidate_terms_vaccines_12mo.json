@@ -1,0 +1,11 @@
+{
+  "platform": "x",
+  "language": "en",
+  "start_date": "2025-12-08",
+  "end_date": "2026-12-07",
+  "topics": {
+    "Vaccines, general": ["#vaccines", "#vaccination", "#mRNA", "#measles"],
+    "Vaccine injury and safety": ["#vaccineinjury", "#vaccinedamage", "#VAERS", "#learntherisk"],
+    "Vaccine conspiracy slogans": ["#diedsuddenly", "#turbocancer", "#clotshot"]
+  }
+}

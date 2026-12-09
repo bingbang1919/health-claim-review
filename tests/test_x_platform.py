@@ -247,3 +247,20 @@ def test_worst_case_count_cost():
     platform, _, _ = make_platform()
     assert platform.worst_case_count_cost(date(2026, 11, 8), date(2026, 12, 7)) == Decimal("0.040")
     assert platform.worst_case_count_cost(date(2026, 12, 4), date(2026, 12, 7)) == Decimal("0.020")
+
+
+def test_count_page_limit_grows_with_the_window():
+    from misinfo.platforms.x import max_count_pages
+    assert max_count_pages(date(2026, 11, 8), date(2026, 12, 7)) == 4      # 30 days: the minimum
+    assert max_count_pages(date(2025, 12, 8), date(2026, 12, 7)) == 15     # 365 days: 13 + 2 spare
+    platform, _, _ = make_platform()
+    assert platform.worst_case_count_cost(date(2025, 12, 8), date(2026, 12, 7)) == Decimal("0.150")
+
+
+def test_year_long_count_follows_all_pages():
+    pages = [FakeResponse(body={"data": [bucket(f"2026-{m:02d}-01", 10)],
+                                "meta": {"next_token": "N"} if m < 12 else {}})
+             for m in range(1, 13)]
+    platform, session, _ = make_platform(*pages)
+    result = platform.count_posts("#vaccines", date(2025, 12, 8), date(2026, 12, 7))
+    assert result.requests == 12 and result.complete and result.total == 120

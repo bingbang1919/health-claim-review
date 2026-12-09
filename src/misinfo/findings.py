@@ -9,6 +9,7 @@
     misinfo findings 15 --stance rebuts  only one stance (or several: endorses,questions)
     misinfo findings 15 --summary        one line per claim: how many sentences, which accounts
     misinfo findings 15 --min-stance 0.7 only findings where Jev is at least this sure of the stance
+    misinfo findings 15 --by-account     one block per account: each claim with average scores
 
 Read-only and free. Every quote is the exact stored sentence, with a link
 to its post. Only authored posts are split into sentences, so every finding
@@ -38,7 +39,7 @@ def _rows(conn, run_id: int, account: str | None, claim: str | None,
         """
         SELECT ac.selection_rank, a.username, a.follower_count,
                c.slug, c.label, m.stance, m.needs_review, m.review_reason,
-               s.text AS sentence, p.url, p.posted_at,
+               s.text AS sentence, p.id AS post_id, p.url, p.posted_at,
                h.probability AS p_health, w.probability AS p_claim, k.probability AS p_stance
         FROM claim_mentions m
         JOIN segments s  ON s.id = m.segment_id
@@ -92,7 +93,7 @@ def parse_stances(text: str | None) -> list[str]:
 def show_findings(conn, run_id: int, account: str | None = None, claim: str | None = None,
                   review_only: bool = False, gaps: bool = False,
                   stances: list[str] | None = None, summary: bool = False,
-                  min_stance: float | None = None) -> None:
+                  min_stance: float | None = None, by_account: bool = False) -> None:
     run = conn.execute("SELECT id FROM runs WHERE id = %s", (run_id,)).fetchone()
     if run is None:
         print(f"Run {run_id} does not exist.")
@@ -136,6 +137,9 @@ def show_findings(conn, run_id: int, account: str | None = None, claim: str | No
               "(6 of 25 in the accuracy check), so this can miss some supporters. "
               "Check: --stance rebuts")
     if not rows:
+        return
+    if by_account:
+        _print_account_summary(account_profiles(rows, _sampled_posts(conn, run_id)), codes, gaps)
         return
     if summary:
         _print_summary(rows, codes, gaps)
@@ -216,3 +220,99 @@ def _print_summary(rows: list[dict], codes: dict[str, str], gaps: bool) -> None:
                    f"{count(len(accounts), 'account')}"
                    + (f", {review} {'needs' if review == 1 else 'need'} review" if review else "")
                    + f": {who}", 4))
+
+
+def _sampled_posts(conn, run_id: int) -> dict[str, int]:
+    """How many of each account's own posts were collected in the run: the
+    denominator for 'share of posts with a finding'."""
+    rows = conn.execute(
+        """
+        SELECT a.username, COUNT(*) AS n
+        FROM account_collections ac
+        JOIN sampled_posts sp   ON sp.account_collection_id = ac.id
+        JOIN post_authorship pa ON pa.post_id = sp.post_id
+        JOIN accounts a         ON a.id = ac.account_id
+        WHERE ac.run_id = %s AND pa.authorship = 'authored'
+        GROUP BY a.username
+        """, (run_id,)).fetchall()
+    return {r["username"]: r["n"] for r in rows}
+
+
+def _mean(values) -> float | None:
+    values = [v for v in values if v is not None]
+    return sum(values) / len(values) if values else None
+
+
+def _scores(items: list[dict]) -> dict:
+    return {"sentences": len(items),
+            "posts": len({r["post_id"] for r in items}),
+            "stances": _stance_counts(items),
+            "claim": _mean(r["p_health"] for r in items),
+            "stance": _mean(r["p_stance"] for r in items),
+            "match": _mean(r["p_claim"] for r in items),
+            "review": sum(1 for r in items if r["needs_review"])}
+
+
+def account_profiles(rows: list[dict], sampled: dict[str, int]) -> list[dict]:
+    """Per account: totals and average scores, then the same for each claim.
+
+    Averages are over sentences (repeats included), and 'stance' is Jev's
+    confidence in whichever stance it chose, so filter by stance first
+    (--supporting) to make it an average endorse score. Accounts are ordered
+    by how many of their posts had a finding, then by selection rank."""
+    by_account: dict[str, list[dict]] = {}
+    for r in rows:
+        by_account.setdefault(r["username"], []).append(r)
+    profiles = []
+    for name, items in by_account.items():
+        by_claim: dict[str | None, list[dict]] = {}
+        for r in items:
+            by_claim.setdefault(r["slug"], []).append(r)
+        claims = [{"slug": slug, "label": group[0]["label"], **_scores(group)}
+                  for slug, group in by_claim.items()]
+        claims.sort(key=lambda c: (-c["posts"], -c["sentences"], c["slug"] or ""))
+        total = _scores(items)
+        profiles.append({"username": name, "rank": items[0]["selection_rank"],
+                         "followers": items[0]["follower_count"],
+                         "sampled": sampled.get(name), "claim_count": len(by_claim),
+                         **total, "claims": claims})
+    profiles.sort(key=lambda a: (-a["posts"], a["rank"]))
+    return profiles
+
+
+def _fmt(label: str, value: float | None) -> str:
+    return f"{label} {value:.2f}" if value is not None else f"{label} -"
+
+
+def _print_account_summary(profiles: list[dict], codes: dict[str, str], gaps: bool) -> None:
+    print("Averages are Jev's mean confidence over each account's sentences; 'stance' is its "
+          "confidence in the stance it chose.")
+    label_width = WIDTH - 5 - 6 - 33      # indent, code, and the five number columns
+    for a in profiles:
+        followers = f"{a['followers']:,} followers" if a["followers"] else "followers unknown"
+        share = (f" in {a['posts']} of {a['sampled']} sampled posts "
+                 f"({100 * a['posts'] / a['sampled']:.0f}%)") if a["sampled"] else \
+                f" in {count(a['posts'], 'post')}"
+        parts = [f"{count(a['sentences'], 'sentence')}{share}"]
+        if not gaps:
+            parts.append(count(a["claim_count"], "claim"))
+        parts.append(a["stances"])
+        if a["review"]:
+            parts.append(f"{a['review']} {'needs' if a['review'] == 1 else 'need'} review")
+        averages = [_fmt("claim", a["claim"]), _fmt("stance", a["stance"])]
+        if not gaps:
+            averages.append(_fmt("match", a["match"]))
+        print("\n" + "-" * WIDTH)
+        print(f"#{a['rank']} @{a['username']}  ({followers})")
+        print(wrap(" · ".join(parts), 3))
+        print(f"   average {' · '.join(averages)}")
+        if gaps:
+            continue
+        print(f"\n     {'':<6}{'claim':<{label_width}}{'sent':>6}{'posts':>6}{'stance':>7}"
+              f"{'match':>7}{'review':>7}")
+        for c in a["claims"]:
+            label = c["label"] if len(c["label"]) <= label_width - 1 else \
+                c["label"][:label_width - 2] + "…"
+            print(f"     {codes.get(c['slug'], ''):<6}{label:<{label_width}}{c['sentences']:>6}"
+                  f"{c['posts']:>6}{c['stance']:>7.2f}{c['match']:>7.2f}"
+                  f"{c['review'] or '':>7}")

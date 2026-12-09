@@ -1,0 +1,20 @@
+{
+  "mode": "live",
+  "platform": "x",
+  "search_terms": ["#vaccines", "#vaccineinjury", "#clotshot", "#diedsuddenly", "#VAERS", "#turbocancer"],
+  "language": "en",
+  "start_date": "2025-12-08",
+  "end_date": "2026-12-07",
+  "max_discovery_posts_per_term": 120,
+  "discovery_slices": 12,
+  "max_accounts": 100,
+  "max_posts_per_account": 30,
+  "min_followers": 1000,
+  "collection_mode": "topic",
+  "topic_keywords": [
+    "vaccine", "vaccines", "vaccinated", "vaccination", "vax", "vaxxed", "unvaccinated",
+    "mRNA", "jab", "jabbed", "booster", "VAERS", "MMR", "measles"
+  ],
+  "collection_slices": 3,
+  "budget_cap_usd": 27.00
+}
