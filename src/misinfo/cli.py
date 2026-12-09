@@ -30,6 +30,8 @@ from misinfo.references import load_references
 from misinfo.segment import segment_run
 from misinfo.classify import get_classifier
 from misinfo.classify.run import classify_run
+from misinfo.classify.base import ClassifierFatalError
+from misinfo.budget import BudgetExceeded
 from misinfo.show import show_run
 from misinfo.volume import check_volumes, load_terms_file
 from misinfo.volume import worst_case_cost as volume_worst_case
@@ -118,6 +120,7 @@ def main(argv: list[str] | None = None) -> None:
     classify.add_argument("run_id", type=int)
     classify.add_argument("--classifier", choices=["demo", "jev"],
                           help="default: demo for demo runs, jev for live runs")
+    classify.add_argument("--yes", action="store_true", help="skip the cost confirmation")
 
     args = parser.parse_args(argv)
 
@@ -174,7 +177,12 @@ def main(argv: list[str] | None = None) -> None:
                 except ValueError:
                     sys.exit(f"The {name} classifier isn't available yet.")
                 db.apply_schema(conn)
-                classify_run(conn, args.run_id, classifier)
+                try:
+                    classify_run(conn, args.run_id, classifier,
+                                 confirm=lambda worst: confirm_spend(worst, args.yes))
+                except (ClassifierFatalError, BudgetExceeded) as stop:
+                    sys.exit(f"Classification stopped: {stop}\n"
+                             f"Answers stored so far are kept; rerun to continue.")
             elif args.command == "count-terms":
                 terms = load_terms_file(args.terms)
                 if confirm_spend(volume_worst_case(terms), args.yes):

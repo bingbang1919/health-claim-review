@@ -133,7 +133,7 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo run --config FILE [--reuse-discovery RUN_ID] [--yes]` | Preview the cost, confirm, and start a new run (optionally reusing an earlier run's discovery at no cost) |
 | `misinfo resume RUN_ID [--budget-cap N] [--yes]` | Preview the remaining cost, confirm, and continue a stopped run or retry failed accounts |
 | `misinfo segment RUN_ID` | Split a run's authored posts into sentences with exact positions (free; safe to repeat) |
-| `misinfo classify RUN_ID [--classifier demo\|jev]` | Ask the three questions (health claim? which catalog claim? stance?) for every sentence; skips sentences already done |
+| `misinfo classify RUN_ID [--classifier demo\|jev] [--yes]` | Ask the three questions (health claim? which catalog claim? stance?) for every sentence; shows the worst-case cost and asks first when it's paid (Jev); skips sentences already done |
 | `misinfo stats RUN_ID` | Print statistics for a run |
 | `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |
 | `misinfo count-terms --terms FILE [--yes]` | Measure daily post volume for candidate search terms |

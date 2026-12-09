@@ -7,6 +7,8 @@ stored together (all three or none).
 from __future__ import annotations
 
 import html
+from decimal import Decimal
+from typing import Callable
 
 from misinfo import db
 from misinfo.budget import Budget
@@ -16,7 +18,10 @@ from misinfo.classify.base import (WHICH_CLAIM, Answer, CatalogOption, Classifie
 PROGRESS_EVERY = 100
 
 
-def classify_run(conn, run_id: int, classifier: Classifier) -> None:
+def classify_run(conn, run_id: int, classifier: Classifier,
+                 confirm: Callable[[Decimal], bool] | None = None) -> None:
+    """confirm(worst_case_usd) is asked before any paid call; returning
+    False cancels with nothing spent. None means no question (demo)."""
     run = db.get_run(conn, run_id)
     if run is None:
         print(f"Run {run_id} does not exist.")
@@ -36,23 +41,28 @@ def classify_run(conn, run_id: int, classifier: Classifier) -> None:
     todo = db.segments_to_classify(conn, run_id, classifier.model)
     print(f"Classifying run {run_id} with {classifier.model}: {len(todo)} sentences to do, "
           f"{len(catalog)} catalog claims")
+    # X sends "&amp;" etc.; the classifier should read what a person reads.
+    # Stored text keeps the entities, so quote offsets stay exact.
+    items = [SentenceInput(row["segment_id"], html.unescape(row["sentence"]),
+                           html.unescape(row["post_text"])) for row in todo]
+
+    worst = sum((classifier.worst_case_cost(item, catalog) for item in items), Decimal("0"))
     budget = Budget(conn, run_id, run["budget_cap_usd"], classifier.service)
+    if items and worst > 0:
+        print(f"  Worst case: ${worst:.4f} (run budget: ${budget.spent():.2f} of "
+              f"${run['budget_cap_usd']:.2f} spent)")
+        if confirm is not None and not confirm(worst):
+            print("  Cancelled. Nothing was spent.")
+            return
 
     done = failed = 0
-    for row in todo:
-        item = SentenceInput(
-            segment_id=row["segment_id"],
-            # X sends "&amp;" etc.; the classifier should read what a person reads.
-            # Stored text keeps the entities, so quote offsets stay exact.
-            sentence=html.unescape(row["sentence"]),
-            post_text=html.unescape(row["post_text"]),
-        )
+    for item in items:
         budget.ensure_can_spend(classifier.worst_case_cost(item, catalog))
         try:
             result = classifier.classify(item, catalog)
         except ClassifierError as error:
             failed += 1
-            print(f"  sentence {row['segment_id']}: FAILED ({error})")
+            print(f"  sentence {item.segment_id}: FAILED ({error})")
             continue
 
         if result.cost_usd or result.input_tokens:
@@ -65,10 +75,12 @@ def classify_run(conn, run_id: int, classifier: Classifier) -> None:
         claim = answers[WHICH_CLAIM]
         answers[WHICH_CLAIM] = Answer(claim.answer, claim.probability, claim.confidence,
                                       {**claim.raw, "options": slugs})
-        db.insert_classifications(conn, run_id, row["segment_id"], classifier.model,
+        db.insert_classifications(conn, run_id, item.segment_id, classifier.model,
                                   result.model_version, answers)
         done += 1
         if done % PROGRESS_EVERY == 0:
-            print(f"  {done} of {len(todo)} done")
+            print(f"  {done} of {len(items)} done")
 
-    print(f"  classified {done} sentences" + (f", {failed} failed (rerun to retry)" if failed else ""))
+    spent = f", ${budget.spent():.4f} run total" if worst > 0 else ""
+    print(f"  classified {done} sentences" + (f", {failed} failed (rerun to retry)" if failed else "")
+          + spent)

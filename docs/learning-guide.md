@@ -84,6 +84,7 @@ point and resume without duplicates or double charges.
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
+| `classify/jev.py` | Jev adapter: one HTTP request per sentence asks all three questions, with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
 | `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
 | `segment.py` | Splits authored posts into sentences, storing exact character positions so every quote can be verified. The splitter is pure; `segment_run` stores the results. | Offsets, provenance, deterministic rules. |
@@ -493,6 +494,32 @@ The demo classifier judges each sentence alone. In a post that says "People keep
 repeating that vaccines cause autism. Large studies... have not found one," it labels
 the first sentence *endorses*, but the author is rebutting the claim. That's why Jev
 gets the whole post as context, and why step 5 measures accuracy instead of assuming it.
+
+### 3.43 Debug credentials without seeing them
+When Jev returned 401, the key was checked by its *shape* (length, prefix, quotes,
+whitespace), never its value. That showed the two values in `.env` were swapped: the
+"group ID" was 108 characters and worked against the free model-list endpoint. Lessons:
+- Test credentials with a free, read-only call first (`GET /v1/models`).
+- Secrets can be diagnosed safely by their shape. Printing them in logs or chat leaks them.
+
+### 3.44 Pin the model version
+`jev-latest` moves when TypeSafe ships a new model; on 2026-12-09 it meant
+`jev-1.14.0`. The adapter requests `jev-1.14.0` explicitly, and that string is
+stored as `classifications.model`. Answers stay reproducible, and a future version's
+answers can sit next to old ones without overwriting them. Clinical parallel: a lab
+reports which assay and version produced a result, because a new assay can shift
+the reference range.
+
+### 3.45 A smoke test before the real run
+Twenty random real sentences cost $0.00096 and took 1.8 seconds. That confirmed the
+request format, the response parsing, and the cost per sentence (about $0.00005),
+and showed failure modes to measure in step 5:
+- **Stance on messy text:** an anti-vaccine post written in a cryptic hashtag style
+  was labeled *rebuts* when it clearly endorses.
+- **Borderline claims:** "The WHO already uses AI to flag threats earlier." scored
+  0.56 for "health claim", right at the line.
+- **Stance is only meaningful for claims:** for non-claims Jev still picks a stance,
+  so stance must be ignored when the sentence isn't a health claim.
 
 ---
 
