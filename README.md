@@ -144,6 +144,7 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo eval-report NAME` | Compare the classifier with the hand labels: sensitivity, specificity, and precision by cutoff; claim and stance agreement; disagreements |
 | `misinfo stats RUN_ID` | Print statistics for a run |
 | `misinfo show RUN_ID [--account NAME]` | Print the posts a run discovered and collected, with links |
+| `misinfo coverage RUN_ID` | For each search term: the platform's post count over the run's window (from `count-terms`), how many of those posts we hold from the run's collected accounts, and the share. The share is a floor, since only a sample of each account's posts is read. Also shows how concentrated each term's discovery sample is (free) |
 | `misinfo count-terms --terms FILE [--yes]` | Measure daily post volume for candidate search terms |
 | `pytest` | Run the tests (no database needed) |
 

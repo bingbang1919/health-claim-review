@@ -12,6 +12,7 @@ modules. No pipeline logic lives here.
     misinfo resume RUN_ID             preview the cost, confirm, continue a run
     misinfo stats RUN_ID              print run statistics
     misinfo show RUN_ID               print the posts a run found and collected
+    misinfo coverage RUN_ID           share of each hashtag's yearly posts from the run's accounts
     misinfo count-terms --terms FILE  measure post volume for candidate search terms
     misinfo segment RUN_ID            split a run's authored posts into sentences (free)
     misinfo classify RUN_ID           answer the three questions for every sentence
@@ -130,6 +131,10 @@ def main(argv: list[str] | None = None) -> None:
     stats = commands.add_parser("stats", help="print run statistics")
     stats.add_argument("run_id", type=int)
 
+    cover = commands.add_parser("coverage",
+                                help="share of each term's posts that came from the run's accounts")
+    cover.add_argument("run_id", type=int)
+
     show = commands.add_parser("show", help="print the posts a run found and collected")
     show.add_argument("run_id", type=int)
     show.add_argument("--account", help="only this collected account (username, no @)")
@@ -243,6 +248,9 @@ def main(argv: list[str] | None = None) -> None:
                 print_run_stats(conn, args.run_id)
             elif args.command == "stats":
                 print_run_stats(conn, args.run_id)
+            elif args.command == "coverage":
+                from misinfo.coverage import print_coverage
+                print_coverage(conn, args.run_id)
             elif args.command == "show":
                 show_run(conn, args.run_id, args.account.lstrip("@") if args.account else None)
             elif args.command == "segment":
