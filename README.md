@@ -9,6 +9,9 @@ final judgments.
 **Status:** Milestone 2 of 6: X adapter for discovery and collection (live runs
 supported), on top of the database, configuration, and synthetic demo.
 
+**Final report:** [docs/final-report.md](docs/final-report.md) (summary, diagrams,
+learnings, AI use, and design notes).
+
 ## Requirements
 
 - Python 3.10 or newer
