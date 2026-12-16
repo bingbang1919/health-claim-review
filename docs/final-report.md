@@ -1,10 +1,32 @@
-# Final Report: Health-Claim Review Pipeline
+# Final Report: Quantifying Health Misinformation on Social Media
 
 CS 452 (Database Modeling) final project · Ethan Bang · December 2026
 
 ## Project summary
 
-This pipeline finds public accounts on X that post under health hashtags (vaccines, cancer "cures", detox, fluoride), collects a sample of each account's own posts, and stores everything in PostgreSQL. An AI classifier then checks every sentence against a reviewed catalog of 29 known false health claims. The results show each account's claims with exact quotes, stance and confidence scores, so a medical professional can review them quickly instead of reading thousands of posts.
+This pipeline finds public accounts on X that post under health hashtags (vaccines, cancer "cures", detox, fluoride), collects a sample of each account's own posts, and stores everything in PostgreSQL. An AI classifier then checks every sentence against a catalog of 29 common health misinformation claims. The result is a count of which claims are being spread, how often, and by how many accounts. Every count traces back to the exact quotes behind it.
+
+## Results
+
+The largest run (run 21) covers vaccine posts from December 8, 2025 to December 7, 2026: 100 accounts, 2,442 posts and 7,354 sentences.
+
+| Measure | All matches | Confident matches only |
+|---|---|---|
+| Sentences endorsing a catalog claim | 1,717 | 636 |
+| Accounts with at least one | 86 of 100 | 80 of 100 |
+
+A match is confident when the classifier is at least 60% sure the sentence is a health claim and at least 80% sure which claim it is. The most common claims, counting all matches:
+
+| Claim | Sentences | Accounts |
+|---|---|---|
+| COVID-19 mRNA vaccines are experimental and unsafe | 342 | 63 |
+| Vaccines cause widespread deaths or serious injuries | 332 | 63 |
+| Vaccines are bioweapons or a deliberate plan to harm | 232 | 49 |
+| Vaccines don't work or cause the diseases they target | 140 | 45 |
+| Authorities hide vaccine injuries and deaths | 132 | 48 |
+| Vaccines do more harm than good | 115 | 42 |
+
+These numbers describe the sample, not all of X. The accounts were found through vaccine hashtags, mostly ones used by vaccine-injury and conspiracy communities, and had at least 1,000 followers. The posts we hold from them are about 2% of the year's posts under the six hashtags searched.
 
 ## Diagrams
 
@@ -18,11 +40,11 @@ flowchart LR
     D --> E[Collection<br/>each account's own<br/>on-topic posts]
     E --> F[Segmentation<br/>posts → sentences]
     F --> G[Classification: Jev<br/>health claim? which claim?<br/>stance?]
-    G --> H[Review rules<br/>classify/rules.py]
+    G --> H[Counting rules<br/>classify/rules.py]
     H --> I[Findings<br/>terminal + web page]
 
     X[(X API v2<br/>pay per use)] -.-> B & C & E
-    K[Claim catalog<br/>29 claims, expert-reviewed] -.-> G
+    K[Claim catalog<br/>29 claims] -.-> G
     P[(PostgreSQL)] --- C & D & E & F & G & H
 ```
 
@@ -51,7 +73,7 @@ erDiagram
 
 Design points:
 - **Accounts and posts are stored once**, enforced by `UNIQUE (platform, platform_post_id)`, even when several runs or hashtags find them. Runs connect to them through `discoveries` and `account_collections`.
-- **Raw classifier answers (`classifications`) are kept apart from findings (`claim_mentions`).** When the review rules change, `misinfo mentions` rebuilds the findings from stored answers for free, without paying for the classifier again.
+- **Raw classifier answers (`classifications`) are kept apart from findings (`claim_mentions`).** When the counting rules change, `misinfo mentions` rebuilds the findings from stored answers for free, without paying for the classifier again.
 - **Views** (`post_authorship`, `run_spending`, `real_spending`) separate what an account wrote from what it reposted, and track spending per run.
 - The `embeddings` table (pgvector) is designed in but not yet used. It is the planned stretch goal.
 
@@ -68,8 +90,8 @@ Design points:
 ## What I learned
 
 1. **How you collect data decides what it can tell you.** My first main run (run 10) collected each account's 30 most recent posts. A quality check showed that half the samples covered two days or less, and only 33% of posts were about health. I switched to topic-targeted collection spread across the whole time window (run 15). Health relevance went up and the median sample span grew from about 50 hours to about 22 days. I also learned to rank accounts by *distinct* posts, because accounts posting the same text over and over were climbing the selection.
-2. **A classifier is only as trustworthy as your test of it.** I hand-labeled a stratified sample of 80 sentences before looking at model answers. At a 0.6 cutoff the classifier found 91% of health claims (95% CI 76–97%), and 83% of what it flagged really was one. Stance was weaker: hostile or sarcastic anti-vaccine replies were often labeled "rebuts" when they actually endorsed the claim. I chose not to keep tweaking the prompt against those same 80 sentences, because that would fit the test set instead of improving the model. Instead I turned the weaknesses into review rules: low-confidence matches and "rebuts" are flagged for a person to check.
-3. **Good database design makes changes cheap.** Storing raw API payloads and raw model answers, and deriving everything else with rules and views, meant I could change my review rules several times and rebuild every finding in seconds without paying again. Unique constraints made every step safe to rerun or resume after a crash.
+2. **A classifier is only as trustworthy as your test of it.** I hand-labeled a stratified sample of 80 sentences before looking at model answers. At a 0.6 cutoff the classifier found 88% of health claims (95% CI 72–95%), and 82% of what it flagged really was one. I later lowered the cutoff to 0.4 to miss less: it finds 94% (95% CI 80–98%), but only 70% of what it flags really is one. So everything between 0.4 and 0.6 is marked uncertain and stays out of the confident totals. Stance was weaker: hostile or sarcastic anti-vaccine replies were often labeled "rebuts" when they actually endorsed the claim. I chose not to keep tweaking the prompt against those same 80 sentences, because that would fit the test set instead of improving the model. Instead I turned the weaknesses into rules: low-confidence matches and "rebuts" are marked uncertain, so the totals can be given with and without them.
+3. **Good database design makes changes cheap.** Storing raw API payloads and raw model answers, and deriving everything else with rules and views, meant I could change my counting rules several times and rebuild every finding in seconds without paying again. Unique constraints made every step safe to rerun or resume after a crash.
 4. **Cost control belongs in the design, not just the budget.** With a pay-per-use API, every feature needs a cost estimate. Worst-case previews and per-run caps kept total spending at about $37 of a $100 budget. I also learned that my "likely" estimates can be wrong: I expected the vaccine run to cost $17–18, but it cost $23 because those accounts posted more on-topic content than earlier ones.
 5. **Who said a claim matters.** A repost is not the reposting account's own words. The schema labels reposts "shared, not authored", and claims are attributed to an account only from posts it wrote.
 
@@ -88,7 +110,7 @@ I deliberately chose a classifier with a fixed catalog over a generative LLM:
 
 The trade-off is that only claims in the catalog can be matched. Sentences labeled "other" are listed as possible gaps in the catalog. Finding claims missing from the catalog with embeddings is the planned next step.
 
-Medical judgment stays with people. The claim catalog was reviewed by an epidemiologist, and the pipeline only flags and organizes what accounts said. It never decides on its own what is true.
+The AI doesn't decide what is true. The claim catalog, which was reviewed by an epidemiologist, defines what counts as misinformation, and the classifier only measures how often accounts say it.
 
 ## How I used AI to build the project
 
@@ -102,7 +124,7 @@ I built the project with **Claude Code** (Anthropic's coding assistant) as a pai
 
 ## Why this project interests me
 
-I plan to go into medicine. Health misinformation on social media affects real decisions patients make about vaccines, cancer treatment and "detox" products, and doctors often hear these claims for the first time in the exam room. I wanted to build something that helps professionals see what is actually being said, and by whom, backed by exact quotes and honest confidence scores instead of guesses. I also chose PostgreSQL and SQL deliberately, because they are the standard tools for healthcare and research data.
+I plan to go into medicine. Health misinformation on social media affects real decisions patients make about vaccines, cancer treatment and "detox" products, and doctors often hear these claims for the first time in the exam room. I wanted to measure the problem: which claims are spreading, how often, and from how many accounts, backed by exact quotes and honest confidence scores instead of guesses. I also chose PostgreSQL and SQL deliberately, because they are the standard tools for healthcare and research data.
 
 ## Failover, scaling, performance, authentication, concurrency
 

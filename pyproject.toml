@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "misinfo"
 version = "0.1.0"
-description = "Health-claim review pipeline for public social media accounts (CS 452 final project)"
+description = "Quantifies health misinformation on public social media accounts (CS 452 final project)"
 requires-python = ">=3.10"
 dependencies = [
     "psycopg[binary]>=3.1",   # PostgreSQL driver (version 3 of psycopg)

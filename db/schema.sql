@@ -1,5 +1,5 @@
 -- =====================================================================
--- Schema for the health-claim review pipeline.
+-- Schema for quantifying health misinformation on social media.
 --
 -- Every statement uses IF NOT EXISTS, so running this file again is
 -- harmless ("idempotent"). `misinfo init-db` runs it.
@@ -312,9 +312,11 @@ CREATE TABLE IF NOT EXISTS classifications (
 );
 
 -- A sentence that contains a health claim: the classifier's raw answers
--- after the review rules (classify/rules.py). catalog_claim_id is NULL
+-- after the counting rules (classify/rules.py). catalog_claim_id is NULL
 -- when the classifier answered "other": the claim is real but not in the
--- catalog, so it is flagged for professional review. Probabilities are not
+-- catalog, so it is listed as a possible gap. needs_review marks an
+-- uncertain match, so totals can be given with and without it;
+-- review_reason says why. Probabilities are not
 -- copied here; they stay in classifications (run, segment, model) and are
 -- joined when needed, so there is one source of truth.
 CREATE TABLE IF NOT EXISTS claim_mentions (

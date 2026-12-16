@@ -1,16 +1,47 @@
-# Health-Claim Review Pipeline
+# Quantifying Health Misinformation on Social Media
 
-CS 452 final project. Finds public social media accounts through health-related
-hashtags, collects a sample of their posts, and (in later milestones) produces one
-report per account for medical professionals to review. Reports point to the exact
-sentences and reference passages behind every observation; professionals make the
-final judgments.
+CS 452 final project. Measures which medical misinformation claims spread on X, how
+often, and from how many accounts. The pipeline finds public accounts through
+health-related hashtags, samples their posts, splits the posts into sentences, and
+matches each sentence to a catalog of 29 common misinformation claims. Every number
+traces back to the exact sentences and posts behind it.
 
-**Status:** Milestone 2 of 6: X adapter for discovery and collection (live runs
-supported), on top of the database, configuration, and synthetic demo.
+**Status:** the full pipeline works, from discovery to results. The largest run
+covers 12 months of vaccine posts from 100 accounts.
 
 **Final report:** [docs/final-report.md](docs/final-report.md) (summary, diagrams,
 learnings, AI use, and design notes).
+
+## What it measures
+
+| Question | Command |
+|---|---|
+| Which claims are most common, and how many accounts make them? | `misinfo findings RUN_ID --supporting --summary` |
+| How much of an account's sampled posting repeats these claims? | `misinfo findings RUN_ID --supporting --by-account` |
+| How much of a hashtag's volume do the sampled accounts make up? | `misinfo coverage RUN_ID` |
+| How many posts use each hashtag? | `misinfo count-terms --terms FILE` |
+| How accurate is the classifier? | `misinfo eval-report NAME` |
+
+**What counts as misinformation.** A sentence is counted when the classifier (Jev)
+says all three of these:
+1. It is a health claim (probability 0.4 or higher).
+2. It matches a claim in the [catalog](docs/claim-catalog.md).
+3. Its stance is *endorses*. Sentences that rebut, question, or only report a claim
+   are stored but not counted.
+
+**Uncertain matches.** The 0.4 cutoff is low on purpose, so fewer real claims are
+missed. The cost is more false alarms, so a finding is marked uncertain when:
+- its health-claim probability is below 0.6,
+- Jev is less than 80% sure which claim it matches, or
+- its stance is *rebuts* or *unclear*, which Jev often gets wrong.
+
+The commands and the web page label these "needs review".
+Nobody has to check them to use the results: give both totals, with and without them.
+In the vaccine run that is 636 confident sentences out of 1,717.
+
+**Limits.** Counts describe the sampled accounts, not all of X: accounts are chosen by
+hashtag and follower count. They are also automated estimates, so one sentence or one
+account can be wrong. See [docs/dataset.md](docs/dataset.md).
 
 ## Requirements
 
@@ -84,7 +115,7 @@ Live runs use the official X API with pay-per-use credits.
      from each selected account. `"timeline"` takes its most recent posts, reposts
      included. `"topic"` searches for the account's own posts that mention any
      search term or `topic_keywords` entry, spread over `collection_slices` equal
-     time slices. Topic mode samples what the reports are about, across the whole
+     time slices. Topic mode samples the topics being measured, across the whole
      window; see `configs/topic_run.json` and `docs/dataset.md` for why.
    - Accounts are ranked by number of terms that found them, then *distinct*
      discovered posts (copies of one text count once), then followers.
@@ -139,9 +170,9 @@ demo version: `misinfo count-terms --terms configs/candidate_terms_demo.json`.
 | `misinfo segment RUN_ID` | Split a run's authored posts into sentences with exact positions (free; safe to repeat) |
 | `misinfo classify RUN_ID [--classifier demo\|jev] [--yes]` | Ask the three questions (health claim? which catalog claim? stance?) for every sentence; shows the worst-case cost and asks first when it's paid (Jev); skips sentences already done |
 | `misinfo classify RUN_ID --sample NAME [--redo]` | Classify only an evaluation sample's sentences; `--redo` replaces earlier answers (after a catalog change) |
-| `misinfo mentions RUN_ID [--model M]` | Rebuild the run's claim findings from stored answers with the current review rules (free; `classify` does this automatically) |
-| `misinfo findings RUN_ID [--account NAME] [--claim V2] [--supporting \| --stance S] [--min-stance P] [--review] [--gaps] [--summary \| --by-account]` | Show what the classifier found, account by account: each claim with exact quotes, stance, confidence, a link to the post, and why it needs review; repeated posts are merged. `--supporting` keeps only sentences that endorse the claim; `--min-stance 0.7` hides findings where Jev was unsure of the stance; `--summary` gives one block per claim with which accounts said it; `--by-account` gives one block per account with the share of its sampled posts that had a finding and a table of its claims with average stance and match scores (free) |
-| `misinfo page RUN_ID [--out FILE]` | Write the findings as one self-contained web page, `reports/run-N-findings.html` (git-ignored: it quotes real posts). Open it with `open reports/run-21-findings.html`. Views: by claim, by account, outside the catalog; filters for stance, minimum stance score, needs review, topic, and text or @account search (free) |
+| `misinfo mentions RUN_ID [--model M]` | Rebuild the run's claim findings from stored answers with the current counting rules (free; `classify` does this automatically) |
+| `misinfo findings RUN_ID [--account NAME] [--claim V2] [--supporting \| --stance S] [--min-stance P] [--review] [--gaps] [--summary \| --by-account]` | Show what the classifier found, account by account: each claim with exact quotes, stance, confidence, a link to the post, and why a match is uncertain; repeated posts are merged. `--review` shows only uncertain matches; `--gaps` shows health claims outside the catalog; `--supporting` keeps only sentences that endorse the claim; `--min-stance 0.7` hides findings where Jev was unsure of the stance; `--summary` gives one block per claim with which accounts said it; `--by-account` gives one block per account with the share of its sampled posts that had a finding and a table of its claims with average stance and match scores (free) |
+| `misinfo page RUN_ID [--out FILE]` | Write the findings as one self-contained web page, `reports/run-N-findings.html` (git-ignored: it quotes real posts). Open it with `open reports/run-21-findings.html`. Views: by claim, by account, outside the catalog; filters for stance, minimum stance score, uncertain matches ("needs review"), topic, and text or @account search (free) |
 | `misinfo eval-sample RUN_ID --name NAME` | Draw a stratified sample of distinct sentences to hand-label; writes `eval/NAME.csv` (git-ignored) |
 | `misinfo eval-import NAME [--labeler WHO]` | Check and import a filled-in labeling sheet; lists every problem and imports nothing if any |
 | `misinfo eval-report NAME` | Compare the classifier with the hand labels: sensitivity, specificity, and precision by cutoff; claim and stance agreement; disagreements |
@@ -178,5 +209,7 @@ See [docs/learning-guide.md](docs/learning-guide.md) for queries worth running.
 ## Documentation
 
 - [docs/learning-guide.md](docs/learning-guide.md): what each file does and the concepts behind it
+- [docs/claim-catalog.md](docs/claim-catalog.md): the 29 claims being counted
+- [docs/dataset.md](docs/dataset.md): what was collected, and its limits
 - [db/schema.sql](db/schema.sql): the data model, with comments
 - [LOG.md](LOG.md): progress and time log

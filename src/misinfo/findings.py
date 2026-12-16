@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import html
 
-from misinfo.classify.rules import CONFIDENT_CLAIM, HEALTH_CLAIM_CUTOFF
+from misinfo.classify.rules import CONFIDENT_CLAIM, CONFIDENT_HEALTH_CLAIM, HEALTH_CLAIM_CUTOFF
 from misinfo.references import claim_codes, real_catalog_claims
 from misinfo.show import WIDTH, _date, wrap
 
@@ -126,7 +126,9 @@ def show_findings(conn, run_id: int, account: str | None = None, claim: str | No
                            "needing review only" if review_only else None) if f]
     print(f"=== Run {run_id}: {what}, from {model} ===")
     print(f"Scores are Jev's confidence (0–1). A sentence counts as a health claim when "
-          f"claim ≥ {HEALTH_CLAIM_CUTOFF}; a match ≥ {CONFIDENT_CLAIM} needs no review.")
+          f"claim ≥ {HEALTH_CLAIM_CUTOFF}.\n"
+          f"It needs review when claim < {CONFIDENT_HEALTH_CLAIM}, match < {CONFIDENT_CLAIM}, "
+          f"or the stance is rebuts or unclear.")
     if filters:
         print("Showing: " + "; ".join(filters))
     accounts = {r["username"] for r in rows}

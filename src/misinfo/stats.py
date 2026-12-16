@@ -271,7 +271,7 @@ def _print_mention_stats(conn, run_id: int) -> None:
     summary = conn.execute(
         """
         SELECT MIN(m.model) AS model, COUNT(*) AS mentions,
-               COUNT(*) FILTER (WHERE m.needs_review) AS review,
+               COUNT(*) FILTER (WHERE m.needs_review AND m.catalog_claim_id IS NOT NULL) AS review,
                COUNT(*) FILTER (WHERE m.catalog_claim_id IS NULL) AS other,
                COUNT(DISTINCT p.account_id) AS accounts
         FROM claim_mentions m JOIN segments s ON s.id = m.segment_id
@@ -295,15 +295,15 @@ def _print_mention_stats(conn, run_id: int) -> None:
     print(f"\nClaim findings ({summary['model']}; health claim when p ≥ {HEALTH_CLAIM_CUTOFF}):")
     print(f"  Sentences with a health claim: {ratio(n, classified)}")
     print(f"  Accounts with at least one: {ratio(summary['accounts'], collected_accounts)}")
-    print(f"  Not in the catalog ('other'; possible catalog gaps, not queued): "
+    print(f"  Not in the catalog ('other'; possible catalog gaps): "
           f"{ratio(summary['other'], n)}")
     in_catalog = n - summary["other"]
-    print(f"  Catalog matches needing professional review: {ratio(summary['review'], in_catalog)}")
+    print(f"  Catalog matches that need review (uncertain): {ratio(summary['review'], in_catalog)}")
     reasons = conn.execute(
         """
         SELECT reason, COUNT(*) AS k
         FROM claim_mentions m, unnest(string_to_array(m.review_reason, '; ')) AS reason
-        WHERE m.run_id = %s GROUP BY reason ORDER BY k DESC, reason
+        WHERE m.run_id = %s AND m.catalog_claim_id IS NOT NULL GROUP BY reason ORDER BY k DESC, reason
         """,
         (run_id,),
     ).fetchall()

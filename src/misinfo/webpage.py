@@ -23,7 +23,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from misinfo.classify.rules import CONFIDENT_CLAIM, HEALTH_CLAIM_CUTOFF
+from misinfo.classify.rules import CONFIDENT_CLAIM, CONFIDENT_HEALTH_CLAIM, HEALTH_CLAIM_CUTOFF
 from misinfo.findings import STANCE_ORDER, _codes, _rows, _sampled_posts
 from misinfo.references import real_catalog_claims
 from misinfo.show import clean_text
@@ -130,7 +130,8 @@ def page_data(conn, run_id: int) -> dict:
                 "start": config.get("start_date"), "end": config.get("end_date"),
                 "collected": _day(run["started_at"]),
                 "generated": datetime.now().strftime("%Y-%m-%d %H:%M")},
-        "cutoffs": {"health": HEALTH_CLAIM_CUTOFF, "match": CONFIDENT_CLAIM},
+        "cutoffs": {"health": HEALTH_CLAIM_CUTOFF, "sure": CONFIDENT_HEALTH_CLAIM,
+                    "match": CONFIDENT_CLAIM},
         "totals": {"sentences": totals["sentences"], "health_claims": totals["health_claims"],
                    "accounts": len(accounts)},
         "stances": STANCE_ORDER,
@@ -388,10 +389,11 @@ function header() {
   const about = [
     "Every quote is the exact sentence from the account's own post (no reposts), with a link to it on X.",
     "Scores are Jev's confidence from 0 to 1, not the probability that it is right. 'claim' = is this a health claim; 'match' = is it this catalog claim; 'stance' = how sure Jev is of the stance it gave.",
+    `A claim score from ${DATA.cutoffs.health} to ${DATA.cutoffs.sure} is borderline: it is counted but flagged for review, because more of these turn out not to be health claims.`,
     `A match below ${DATA.cutoffs.match} is flagged for review: Jev wasn't sure which catalog claim it is (often it was torn between overlapping claims).`,
     "Jev's 'rebuts' is often wrong on hostile anti-vaccine replies: it was right only 2 of 8 times in the accuracy check. Check those by hand.",
     "Repeated identical posts are shown once, with how many times they were posted.",
-    "Nothing here says whether a claim is true. That is the reviewer's job.",
+    "Jev doesn't judge whether a claim is true. The claim catalog defines which claims are counted.",
   ];
   const list = document.getElementById("about");
   for (const line of about) list.append(el("li", {text: line}));

@@ -14,7 +14,8 @@ def mention_from(answers: dict) -> dict | None:
     """One sentence's answers -> a mention, or None if it isn't a health claim."""
     if answers["p_health_claim"] is None or not is_claim(answers["p_health_claim"]):
         return None
-    reasons = review_reasons(answers["claim"], answers["p_claim"], answers["stance"])
+    reasons = review_reasons(answers["p_health_claim"], answers["claim"],
+                             answers["p_claim"], answers["stance"])
     return {"segment_id": answers["segment_id"], "claim": answers["claim"],
             "stance": answers["stance"], "review_reason": "; ".join(reasons) or None}
 

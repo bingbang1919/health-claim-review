@@ -79,7 +79,7 @@ news, not its posting about the health topic that brought it into the study.
 ### 2. Many samples have little health content
 A rough keyword check (vaccine, cancer, detox, fluoride, health, cure, and similar)
 matched **158 of 485 authored posts (33%)**. **Eight of the 20 accounts had two or
-fewer** matching posts, which leaves a reviewer almost nothing to assess. This is
+fewer** matching posts, which leaves almost nothing to measure. This is
 partly a consequence of problem 1. (A keyword match is not a classification: it
 misses paraphrases and matches unrelated uses of "cure" or "heal.")
 
@@ -116,7 +116,7 @@ console's usage page is the authoritative bill.
 
 - Comparisons of which hashtags lead to which kinds of accounts, and how much the
   communities overlap.
-- Building and testing the report pipeline (milestone 4) on real, messy data.
+- Building and testing the classification pipeline (milestone 4) on real, messy data.
 - Concrete examples of each limitation above, for the writeup.
 
 It does **not** support claims about how common misinformation is on X, or
@@ -129,7 +129,8 @@ by hashtag and reach, observed for hours to weeks.
 - Accounts under 1,000 followers were never collected, which keeps the focus on
   accounts with public reach rather than private individuals.
 - The database is local and not published. This document uses totals and ranks only.
-- Reports are for review by medical professionals, who make the final judgments.
+- Results are meant as totals by claim, hashtag, and group of accounts. Classification is
+  automated and can be wrong, so a finding is not a verdict on any one person.
 
 ## Run 15: topic-targeted collection
 
@@ -159,7 +160,7 @@ posts (no reposts) mentioning any of 27 topic terms, across four weekly slices
   Those accounts mention the topics rarely, which is itself informative: they
   were found by a hashtag but don't post about it much.
 - **Repetition remains within accounts.** One account has 15 duplicates among its
-  18 posts, and another has 7 of 30. Duplicates can be grouped when reports are built.
+  18 posts, and another has 7 of 30. `misinfo findings` merges them and shows how many copies there were.
 - **What topic mode can't tell you:** what share of an account's posting is about
   health, since off-topic posts were never fetched. Run 10's timeline sample is the
   better (if noisy) source for that.

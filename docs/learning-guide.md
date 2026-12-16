@@ -63,7 +63,7 @@ point and resume without duplicates or double charges.
 |---|---|
 | `demo_posts.json` | 6 fake accounts and 17 fake posts, built to exercise every case: posts found by two hashtags, accounts found by multiple terms, an image-only post (no text), a repost, a quote, a reply, a post outside the date range, an account that fails, and accounts cut by the limits. |
 | `claim_catalog.json` | 5 starter claims for Jev to match against (milestone 4). |
-| `references.json` | Placeholder reference passages linked to catalog claims. Clearly marked synthetic; real, cited sources replace them in milestone 5. |
+| `references.json` | Placeholder reference passages linked to catalog claims. Clearly marked synthetic. Used only by the demo: reference passages were dropped for live runs. |
 
 ### Python modules (`src/misinfo/`)
 
@@ -81,15 +81,15 @@ point and resume without duplicates or double charges.
 | `pipeline.py` | Runs the steps in order and records the run's final status; handles resume. | Each step skips work that's already done. |
 | `references.py` | Loads the demo catalog and reference passages, and the real catalog (`load_catalog`) with validation. | Keyed by slug, so reloading updates rather than duplicates. |
 | `catalog/claims.json` | The real claim catalog: 29 claims across vaccines, cancer, detox, fluoride, and general. | A curated vocabulary, like a coding system. |
-| `docs/claim-catalog.md` | Review sheet for the catalog, grouped by topic, with what to check. | Expert review of a codebook. |
+| `docs/claim-catalog.md` | The 29 claims with their codes, grouped by topic, and the limits that affect the counts. | A codebook defines what gets counted. |
 | `stats.py` | Prints run statistics, always as "3 of 5 (60.0%)". | Explicit denominators. |
 | `show.py` | Prints a run's actual posts: what each search term found, then each collected account's posts with dates, types, and links. | Collected text is untrusted, so it's cleaned before printing. |
 | `estimate.py` | Works out the worst-case cost of a run (or of what a resumed run has left) before any API call, and prints the preview. | Cost estimation; one source of truth with the budget. |
 | `classify/base.py` | The classifier interface: the three questions, allowed answers, and result classes. | Adapter pattern again; one interface, swappable classifiers. |
 | `classify/jev.py` | Jev adapter: two HTTP requests per sentence (health claim and which claim; then the stance on the chosen claim), with the post as context. Pinned model version, retries, cost from token usage. | HTTP APIs, prompt-free classification, versioning. |
-| `findings.py` | Prints the findings per account and claim, with exact quotes, links, confidence, and review reasons. | Presenting results with their uncertainty. |
+| `findings.py` | Prints the findings per account and claim, with exact quotes, links, confidence, and why a match is uncertain. | Presenting results with their uncertainty. |
 | `mentions.py` | Applies the rules to stored answers and replaces the run's `claim_mentions` in one transaction. | Derived data you can rebuild for free. |
-| `classify/rules.py` | Cutoffs and review rules chosen from the accuracy check, applied to the stored raw answers. | Choosing test cutoffs from data. |
+| `classify/rules.py` | Cutoffs and rules for what counts and what is uncertain, chosen from the accuracy check, applied to the stored raw answers. | Choosing test cutoffs from data. |
 | `classify/demo.py` | Offline keyword classifier for demo mode and tests. Free and predictable; refused on live runs. | Test doubles. |
 | `classify/run.py` | Runs a classifier over a run's sentences and stores every answer. | Idempotent batch jobs; provenance of model outputs. |
 | `evaluation.py` | Draws the stratified labeling sample, exports and imports the labeling sheet, prints the comparison report. | Reference standards; blinded labeling. |
@@ -359,7 +359,7 @@ resuming it, and confirming the total cost matched an uninterrupted run.
 
 ### 3.30 Attribution: authored vs. shared
 **Where:** the `post_authorship` view in `schema.sql`; `describe_type` in `show.py`; stats.
-A repost puts someone else's words on an account's timeline. If a report said "this
+A repost puts someone else's words on an account's timeline. If the results said "this
 account claims X" based on a repost, it would attribute words to the wrong person, a
 provenance error, just as a chart note copied from another clinician isn't the
 current provider's own assessment. So every post is labeled:
@@ -425,7 +425,7 @@ can go in a public repo without naming people.
 **Where:** `collection.py` (`_collect_topic`), `search_account_posts` in the platforms,
 `build_account_query` in `x.py`.
 Run 10's timeline sample answered "what did this account post most recently?", but
-the reports need "what does this account say about these health topics?" Topic mode
+the measurements need "what does this account say about these health topics?" Topic mode
 searches each account's own posts for the topic terms
 (`from:<id> (#vaccines OR vaccine OR ...) -is:retweet`) across 4 time slices.
 - **The trade-off:** a topic sample can't tell you what share of an account's posting
@@ -459,8 +459,8 @@ safeguards:
 **Where:** `segment.py`, the `segments` table.
 Each sentence stores `start_char` and `end_char`, and the rule is strict:
 `post_text[start_char:end_char] == sentence`. Nothing inside a sentence is reworded
-or cleaned. Trimming only moves the edges. A report can then quote a post and anyone
-can check the quote character for character, the same standard as citing a chart.
+or cleaned. Trimming only moves the edges. Any count can then be traced to its quotes, and anyone
+can check a quote character for character, the same standard as citing a chart.
 The database enforces part of it: a CHECK requires the text length to equal
 `end_char - start_char`, and `db/quality_checks.sql` check 6 compares every sentence
 with its post. On run 15 that was 961 sentences and 0 mismatches.
@@ -486,14 +486,14 @@ first, so applying the schema stays safe to repeat.
 Each sentence gets three questions, and every answer is stored as given: the answer,
 its probability, the model and its version, and the raw response. The list of catalog
 claims offered is stored too, so an old answer stays interpretable if the catalog
-changes. Thresholds and "needs review" rules come later, in code (step 6). Changing a
+changes. Thresholds and the rules that mark a match uncertain come later, in code (step 6). Changing a
 threshold then means rerunning a query, not paying to classify again. Clinical
 parallel: the lab stores the measured value; the reference range that flags it as
 abnormal is applied separately and can be revised.
 
 ### 3.41 Guardrails between demo and real data
 - Demo runs match only synthetic catalog claims, and live runs only real ones, so a
-  made-up claim can never show up in a report about a real person.
+  made-up claim can never be counted against a real person.
 - The demo classifier refuses to run on live runs.
 - Reposts are never classified, because they aren't the account's words.
 
@@ -534,11 +534,12 @@ Jev only matches sentences to claims it is given, so the catalog decides what th
 pipeline can see. It was drafted bottom-up from claims that actually recur in run 15,
 not from a textbook list of myths. Design rules:
 - **Describe, don't judge.** Each description starts "Claims that..." and says what is
-  asserted. Truth is judged later from cited references. A test enforces this wording.
+  asserted. The classifier measures who says what; choosing which claims belong in the catalog is
+  what defines misinformation here. A test enforces this wording.
 - **One best match.** Jev picks a single option, so overlapping claims split votes.
-  The review sheet lists pairs that may overlap.
-- **"Other" is a signal.** Sentences that match nothing come back as `other` and get
-  flagged, which shows where the catalog has gaps.
+  `docs/claim-catalog.md` lists pairs that may overlap.
+- **"Other" is a signal.** Sentences that match nothing come back as `other` and are
+  listed separately, which shows where the catalog has gaps.
 
 Clinical parallel: ICD codes. A diagnosis that has no code goes unreported, and two
 codes that overlap give inconsistent statistics.
@@ -558,11 +559,11 @@ Validation runs first and the writes run in one transaction, so a bad file chang
 ### 3.48 Treat the classifier like a diagnostic test
 The hand labels are the reference standard; Jev is the index test. The report gives
 the familiar 2×2 numbers for "is it a health claim?" at several probability cutoffs:
-- **Sensitivity**: of real claims, how many Jev catches. A miss means a claim never
-  reaches the report.
+- **Sensitivity**: of real claims, how many Jev catches. Misses make the
+  counts too low.
 - **Specificity**: of non-claims, how many Jev correctly clears.
 - **Precision (PPV)**: of what Jev flags, how much is really a claim. Low PPV means
-  the professional wastes time on junk.
+  the counts are inflated with sentences that aren't claims.
 
 Raising the cutoff trades sensitivity for specificity, like moving the cutoff on a
 lab test. The cutoff is chosen from these numbers, not assumed to be 0.5.
@@ -596,21 +597,24 @@ dependency (third normal form).
 
 ### 3.51 What the accuracy check decided, and a fix that failed
 Results on the 80 labeled sentences (details in LOG.md):
-- **Cutoff 0.6** for "is it a health claim": sensitivity about 90%, specificity 88%.
-  0.5 only added false alarms, and 0.7 started missing claims.
+- **Cutoff for "is it a health claim":** first 0.6 (sensitivity 88%, specificity 88%),
+  then lowered to 0.4 on 2026-12-16 to miss less (sensitivity 94%, specificity 73%).
+  On the 80 sentences that is 2 more real claims caught for 7 more false alarms, so
+  claims between 0.4 and 0.6 are counted but marked uncertain. It works like a screening
+  test: a low cutoff to catch more, with borderline results kept apart.
 - **Claim match:** right 16 of 16 times when Jev's confidence was at least 0.8, so
-  review only below that.
-- **Claims not in the catalog** (`other`) were first queued for review too. On the
+  a match below that is marked uncertain (stored as `needs_review`).
+- **Claims not in the catalog** (`other`) were first marked the same way. On the
   full run they turned out to be mostly accurate public-health statements, because
-  "is it a health claim?" counts true claims as well. They would have buried the
+  "is it a health claim?" counts true claims as well. They would have swamped the
   uncertain matches, so they're now listed as possible catalog gaps instead. The rule
   change cost nothing: findings were rebuilt from the stored answers.
 - **Stance:** Jev often said *rebuts* on angry or sarcastic anti-vaccine replies.
   The guess was that the stance question didn't say which claim, so a second
   request was added that names the claim. **It didn't help:** the same sentences
   still came back *rebuts*. The two-step design was kept anyway, because each stance
-  is now tied to the exact claim a report shows. The fix that works is a rule:
-  *rebuts* (and *unclear*) always go to a person.
+  is now tied to the exact claim being counted. What works is a rule:
+  *rebuts* (and *unclear*) are always marked uncertain.
 
 Two habits worth keeping:
 - **Report failed fixes.** A negative result is still a result, and hiding it would

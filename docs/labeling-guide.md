@@ -8,13 +8,13 @@ not what you guess Jev will say. Jev hasn't seen these sentences yet.
 ## Steps
 
 1. Open `eval/run15-v1.csv` in Numbers or Excel. Keep
-   [claim-catalog-review.pdf](claim-catalog-review.pdf) open beside it for the claim codes.
+   [claim-catalog.md](claim-catalog.md) open beside it for the claim codes.
 2. For each row, read `sentence`, using `post` only as context, and fill in:
 
    | Column | What to write |
    |---|---|
    | `health_claim` | `y` or `n` |
-   | `claim` | only if `y`: the code from the PDF (`V1`–`G3`), or `other` |
+   | `claim` | only if `y`: the code from the catalog (`V1`–`G3`), or `other` |
    | `stance` | only if `y`: `endorses`, `questions`, `rebuts`, `reports`, or `unclear` |
    | `notes` | optional: anything ambiguous, or a claim the catalog is missing |
 
@@ -25,7 +25,7 @@ not what you guess Jev will say. Jev hasn't seen these sentences yet.
    sheet: blank rows are skipped, and importing again updates earlier labels.
 
 **Import before the catalog changes.** Claim codes come from the order of
-`catalog/claims.json`, so if the medical review adds or removes claims, the codes
+`catalog/claims.json`, so if claims are added or removed, the codes
 can shift. Once imported, labels are stored by claim and are safe.
 
 ## The three questions

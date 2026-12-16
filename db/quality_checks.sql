@@ -92,15 +92,16 @@ FROM (SELECT model, segment_id, COUNT(*) AS n FROM classifications
 GROUP BY model ORDER BY model;
 
 \echo '== 8. Findings agree with the stored answers and the rules (all problem counts must be 0) =='
--- Rules from classify/rules.py: claim when p >= 0.6; a catalog match is
--- reviewed below 0.8 confidence or with a rebuts/unclear stance; "other"
--- (not in the catalog) is never queued.
+-- Rules from classify/rules.py: claim when p >= 0.4; marked for review
+-- when that p is below 0.6, or when a catalog match is below 0.8 confidence
+-- or has a rebuts/unclear stance.
 SELECT COUNT(*) AS findings,
-       COUNT(*) FILTER (WHERE h.probability < 0.6) AS below_cutoff,
+       COUNT(*) FILTER (WHERE h.probability < 0.4) AS below_cutoff,
        COUNT(*) FILTER (WHERE COALESCE(c.slug, 'other') <> w.answer) AS claim_differs,
        COUNT(*) FILTER (WHERE m.stance <> k.answer) AS stance_differs,
-       COUNT(*) FILTER (WHERE m.needs_review <> (w.answer <> 'other' AND (w.probability < 0.8
-                                                 OR k.answer IN ('rebuts', 'unclear')))) AS review_wrong,
+       COUNT(*) FILTER (WHERE m.needs_review <> (h.probability < 0.6
+                                OR (w.answer <> 'other' AND (w.probability < 0.8
+                                    OR k.answer IN ('rebuts', 'unclear'))))) AS review_wrong,
        COUNT(*) FILTER (WHERE s.post_id NOT IN (
            SELECT sp.post_id FROM account_collections ac
            JOIN sampled_posts sp ON sp.account_collection_id = ac.id
@@ -119,7 +120,7 @@ WHERE m.run_id = :run_id;
 \echo '== 9. Sentences at or above the cutoff with no finding (must be 0) =='
 SELECT COUNT(*) AS missing_findings
 FROM classifications h
-WHERE h.run_id = :run_id AND h.question = 'is_health_claim' AND h.probability >= 0.6
+WHERE h.run_id = :run_id AND h.question = 'is_health_claim' AND h.probability >= 0.4
   AND h.model = (SELECT MIN(model) FROM claim_mentions WHERE run_id = :run_id)
   AND NOT EXISTS (SELECT 1 FROM claim_mentions m
                   WHERE m.run_id = h.run_id AND m.segment_id = h.segment_id);
