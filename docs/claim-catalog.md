@@ -1,8 +1,8 @@
-# Claim catalog (version 2026-12-09-draft)
+# Claim catalog (version 2026-12-09)
 
 The 29 health misinformation claims this project counts. Jev matches each sentence to
 one of them, or to "other" when none fits. They were drafted from the claims that recur
-in run 15. The source of truth is [`catalog/claims.json`](../catalog/claims.json); after
+in run 15 and reviewed by an epidemiologist. The source of truth is [`catalog/claims.json`](../catalog/claims.json); after
 editing that file, reload with `misinfo load-catalog`.
 
 ## How to read it

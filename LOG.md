@@ -44,6 +44,7 @@ Hours were filled in on 2026-12-10, reconstructed from commit and session times 
 
 ## Decisions and why
 
+- **Claim catalog is final (recorded 2026-12-16):** an epidemiologist reviewed the 29 claims and approved them as written, so nothing needs reclassifying. The version drops its `-draft` suffix.
 - **The goal is to quantify misinformation, not to feed a professional review (2026-12-16, author's call):** the project measures which claims spread, how often, and from how many accounts. The docs no longer describe a medical professional reviewing each account. This replaces the "reviewing professional" wording in older entries below. Low-confidence matches are still marked (`needs_review` in the database, "needs review" in the output), but they now mean "uncertain": totals are given with and without them (run 21: 1,505 endorsing sentences from 86 accounts, 636 from 80 accounts when confident only). Docs changed; pipeline behavior did not.
 - **Health-claim cutoff lowered from 0.6 to 0.4 (2026-12-16, author's call):** to miss fewer claims. On the 80 labeled sentences (`jev-1.14.0+claim-stance`) sensitivity goes from 28 of 32 (88%) to 30 of 32 (94%), specificity from 42 of 48 (88%) to 35 of 48 (73%), and PPV from 82% to 70%. Claims from 0.4 to 0.6 are marked `needs_review`, so confident totals don't change. Findings rebuilt for free: run 21 endorsing sentences 1,505 → 1,717 (636 confident, 86 accounts, both unchanged); run 15 184 → 206 (107 confident, unchanged). Caveat: the cutoff was chosen on the same 80 sentences it is scored on, so a fresh sample is needed to confirm these rates. 178 tests; quality checks 7–9 all 0.
 - **Topic-targeted collection for reports (2026-12-08):** run 10's timeline samples covered hours, and only 33% of authored posts were about health. Topic mode samples each account's own posts about the study's topics across the whole window. Trade-off: it can't measure what share of an account's posting is about health. Run 10 is kept as the timeline baseline.
@@ -64,7 +65,7 @@ Hours were filled in on 2026-12-10, reconstructed from commit and session times 
 1. [x] Configuration, database model, synthetic fixtures, demo ingestion
 2. [x] X adapter: hashtag discovery and timelines
 3. [x] Collecting well: term selection (done: 6 terms chosen), stratified discovery (done), repost attribution (done), cost preview for runs (done), main collection run (done: run 10), dataset notes (done: `docs/dataset.md`)
-4. [ ] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (drafted, in review), accuracy check (done: cutoff 0.6, review rules), Jev classification (done: run 15, 346 findings)
+4. [x] Sentence splitting (done), classifier interface (done), Jev adapter (done), real catalog (done: reviewed by an epidemiologist, no changes), accuracy check (done: cutoff 0.6, lowered to 0.4 on 2026-12-16), Jev classification (done: run 15, 346 findings)
 5. [-] Reference passages: dropped (2026-12-09); the real catalog was done in milestone 4
 6. [ ] Showing results: `misinfo findings` (done) and full statistics
 7. [ ] Stretch: embeddings to find claims missing from the catalog

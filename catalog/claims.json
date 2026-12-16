@@ -1,6 +1,6 @@
 {
-  "_notice": "Real claim catalog for live runs. DRAFT drafted 2026-12-09 from the claims that recur in run 15; pending medical review. Descriptions say what a claim asserts, never whether it is true: the catalog defines which claims are counted.",
-  "version": "2026-12-09-draft",
+  "_notice": "Real claim catalog for live runs. Drafted 2026-12-09 from the claims that recur in run 15; reviewed by an epidemiologist, no changes needed. Descriptions say what a claim asserts, never whether it is true: the catalog defines which claims are counted.",
+  "version": "2026-12-09",
   "claims": [
     {
       "slug": "vaccines-autism-link",
